@@ -1,3 +1,4 @@
+# sync-sha: 7f7f73786572157adaa691e40f778279777c09dd8df1fb6fb1ff9d234cd842b5
 name: Build and Test
 
 env:
@@ -39,6 +40,12 @@ jobs:
           bash -n tools/ci-build.sh
           shellcheck tools/ci-build.sh
           python3 -m py_compile tools/test_runtime.py
+          # Each stamped .github/ file carries a `# sync-sha:` of its own
+          # content, so a `--list` diff against nginx-skeleton-module names
+          # exactly which copies have drifted. The stamps are only worth
+          # reading if they cannot go stale, hence this gate: edit a workflow
+          # without running tools/sync-stamp.sh and the PR goes red here.
+          bash tools/sync-stamp.sh --check
           cppcheck \
             --enable=warning,performance,portability \
             --error-exitcode=1 \
