@@ -1,3 +1,4 @@
+# sync-sha: 7f1fdd470cc026e76a1b012ca2059a35f9d23d13170b9ed25fb144aaa9b5674b
 name: Security scanners
 
 # Static/security scanners gate on every PR/push — flawfinder (gate on >=4),

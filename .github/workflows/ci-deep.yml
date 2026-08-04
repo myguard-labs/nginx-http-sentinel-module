@@ -1,3 +1,4 @@
+# sync-sha: 3c344c08758d2e3b4ed0a549e5acf0bf92f9f64e13b23375d9374f2a5ff065ed
 name: CI Deep
 
 # Exhaustive dynamic analysis — monthly cron + on-demand only, NEVER on PR.

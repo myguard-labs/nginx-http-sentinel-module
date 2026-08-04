@@ -1,3 +1,4 @@
+# sync-sha: a00a8d8c98266e80edda4e7e9aabe9d49c7bdcb6f09996ee092874db02fe150c
 name: Fuzzing
 
 # Fast fuzz regression gate on every PR/push — 120s per target on the sentinel

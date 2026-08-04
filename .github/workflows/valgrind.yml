@@ -1,3 +1,4 @@
+# sync-sha: 6ec17cc3178541d55e1f465864d23c61d4ebe7ad890b636fc26ad9db651b615f
 name: Valgrind
 
 # Valgrind memcheck lite soak on every PR/push — 60s memcheck soak of the debug
