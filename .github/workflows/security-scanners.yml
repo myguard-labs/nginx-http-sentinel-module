@@ -1,4 +1,4 @@
-# sync-sha: 7f1fdd470cc026e76a1b012ca2059a35f9d23d13170b9ed25fb144aaa9b5674b
+# sync-sha: 1e98ce357274c060e2be7b43bf90c49432faaa4276c60b9712dec87613ffd6bb
 name: Security scanners
 
 # Static/security scanners gate on every PR/push — flawfinder (gate on >=4),
@@ -29,7 +29,7 @@ permissions:
 jobs:
   scanners:
     name: Security scanners
-    runs-on: [self-hosted, builder02, lxc]
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","builder02","lxc"]') }}
     timeout-minutes: 20
     steps:
       - name: Checkout module

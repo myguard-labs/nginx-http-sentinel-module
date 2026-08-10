@@ -1,4 +1,4 @@
-# sync-sha: 6d032e733a703a26f9f6bbb79d7c50c9c055fc97aa691f351a5338d450848c14
+# sync-sha: c12bacc030f6c88b8e0340ff6725313b9f49dfcdcc49c60db8fcd460afd97122
 name: Fuzzing
 
 # Fast fuzz regression gate on every PR/push — 120s per target on the sentinel
@@ -30,7 +30,7 @@ permissions:
 jobs:
   fuzz-regression:
     name: Fuzz regression (120s/target)
-    runs-on: [self-hosted, builder02, lxc]
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","builder02","lxc"]') }}
     timeout-minutes: 30
     steps:
       - name: Checkout module

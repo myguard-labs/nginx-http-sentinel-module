@@ -1,4 +1,4 @@
-# sync-sha: 7f320b274165f6980c9b792b1d5b6b68bbd4e14bfe9404016b4f3939de3a8a51
+# sync-sha: 51aa982add0adc0b8446bfb86c8212a1f68172a1a01efd5e9aab3f8ca8aab7b4
 name: Valgrind
 
 # Valgrind memcheck lite soak on every PR/push — 60s memcheck soak of the debug
@@ -29,7 +29,7 @@ permissions:
 jobs:
   memcheck-lite:
     name: Memcheck lite (60s soak)
-    runs-on: [self-hosted, builder02, lxc]
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","builder02","lxc"]') }}
     timeout-minutes: 45
     steps:
       - name: Checkout module
