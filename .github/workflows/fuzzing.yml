@@ -50,6 +50,19 @@ jobs:
       - name: Build fuzz targets
         run: bash ci/fuzz/build.sh
 
+      - name: Replay recorded crashes
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for target_dir in ci/fuzz/regressions/fuzz_*; do
+            [ -d "$target_dir" ] || continue
+            target="ci/fuzz/$(basename "$target_dir")"
+            for reproducer in "$target_dir"/*; do
+              echo "replay: $target $reproducer"
+              "$target" -runs=1 "$reproducer"
+            done
+          done
+
       - name: Run each target 120s
         run: |
           set -euo pipefail
