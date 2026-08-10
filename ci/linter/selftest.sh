@@ -257,6 +257,36 @@ fi
 case_ 0 "lint-spelling is dispatched by run-all.sh" \
     bash -c 'ci/linter/run-all.sh --list | grep -q lint-spelling.sh'
 
+bad_header_probe="$(mktemp src/.lint-nginx-header-next-bad.XXXXXX.c)"
+good_header_probe="$(mktemp src/.lint-nginx-header-next-good.XXXXXX.c)"
+trap 'rm -f "$bad_header_probe" "$good_header_probe"' EXIT
+printf '%s\n' \
+    '#include <ngx_config.h>' \
+    '#include <ngx_core.h>' \
+    '#include <ngx_http.h>' \
+    'void bad(ngx_http_request_t *r) {' \
+    '    ngx_table_elt_t *h;' \
+    '    h = ngx_list_push(&r->headers_out.headers);' \
+    '    if (h == NULL) return;' \
+    '    h->hash = 1;' \
+    '}' > "$bad_header_probe"
+printf '%s\n' \
+    '#include <ngx_config.h>' \
+    '#include <ngx_core.h>' \
+    '#include <ngx_http.h>' \
+    'void good(ngx_http_request_t *r) {' \
+    '    ngx_table_elt_t *h;' \
+    '    h = ngx_list_push(&r->headers_out.headers);' \
+    '    if (h == NULL) return;' \
+    '    h->hash = 1;' \
+    '    h->next = NULL;' \
+    '}' > "$good_header_probe"
+case_ 1 "lint-nginx rejects missing headers_out next init" \
+    ci/linter/lint-nginx.sh "$bad_header_probe"
+case_ 0 "lint-nginx accepts headers_out next init" \
+    ci/linter/lint-nginx.sh "$good_header_probe"
+rm -f "$bad_header_probe" "$good_header_probe"
+
 # Unparsable YAML is "could not run" (2), never "clean" -- GitHub may still
 # read a file this parser rejects, so a verdict over the rest of the tree would
 # be unsupported. Fixture is generated: a committed broken-YAML file would trip

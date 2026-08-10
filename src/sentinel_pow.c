@@ -323,6 +323,7 @@ sentinel_pow_set_cookie(ngx_http_request_t *r, ngx_sentinel_loc_conf_t *lcf)
     }
 
     set->hash = 1;
+    set->next = NULL;
     ngx_str_set(&set->key, "Set-Cookie");
 
     /* "__sentinel_pow=<expiry>.<64hex>; Path=/; Max-Age=<ttl>; HttpOnly" */
@@ -380,12 +381,18 @@ sentinel_pow_send_page(ngx_http_request_t *r, ngx_sentinel_loc_conf_t *lcf,
     ngx_buf_t    *b;
     ngx_chain_t   out;
     size_t        len;
+    size_t        tmpl_head_len;
+    size_t        tmpl_mid1_len;
+    size_t        tmpl_mid2_len;
     u_char       *p;
     ngx_int_t     rc;
 
-    len = sizeof(tmpl_head) - 1 + NGX_SENTINEL_POW_HEXLEN
-          + sizeof(tmpl_mid1) - 1 + NGX_INT_T_LEN
-          + sizeof(tmpl_mid2) - 1;
+    tmpl_head_len = sizeof(tmpl_head) - 1;
+    tmpl_mid1_len = sizeof(tmpl_mid1) - 1;
+    tmpl_mid2_len = sizeof(tmpl_mid2) - 1;
+
+    len = tmpl_head_len + NGX_SENTINEL_POW_HEXLEN
+          + tmpl_mid1_len + NGX_INT_T_LEN + tmpl_mid2_len;
 
     b = ngx_create_temp_buf(r->pool, len);
     if (b == NULL) {
@@ -393,11 +400,11 @@ sentinel_pow_send_page(ngx_http_request_t *r, ngx_sentinel_loc_conf_t *lcf,
     }
 
     p = b->pos;
-    p = ngx_cpymem(p, tmpl_head, sizeof(tmpl_head) - 1);
+    p = ngx_cpymem(p, tmpl_head, tmpl_head_len);
     p = ngx_cpymem(p, challenge, NGX_SENTINEL_POW_HEXLEN);
-    p = ngx_cpymem(p, tmpl_mid1, sizeof(tmpl_mid1) - 1);
+    p = ngx_cpymem(p, tmpl_mid1, tmpl_mid1_len);
     p = ngx_sprintf(p, "%i", lcf->pow_difficulty);
-    p = ngx_cpymem(p, tmpl_mid2, sizeof(tmpl_mid2) - 1);
+    p = ngx_cpymem(p, tmpl_mid2, tmpl_mid2_len);
     b->last = p;
     b->last_buf = 1;
     b->last_in_chain = 1;

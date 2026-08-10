@@ -20,8 +20,8 @@ name: Bump versions
 
 on:
   schedule:
-    # Weekly, Monday 04:00 UTC.
-    - cron: "0 4 * * 1"
+    # Weekly, Tuesday 04:00 UTC; avoids the monthly ci-deep day-6 lane.
+    - cron: "0 4 * * 2"
   workflow_dispatch: {}
 
 concurrency:

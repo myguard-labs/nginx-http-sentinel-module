@@ -29,7 +29,7 @@ need() {
 }
 
 # Paths never linted: byte-exact fuzz inputs, vendored trees, build output.
-LINT_EXCLUDE_RE='^ci/fuzz/corpus/|^ci/fuzz/regressions/|^ci/vendor/|(^|/)objs/|(^|/)\.build/|(^|/)node_modules/|(^|/)\.venv/'
+LINT_EXCLUDE_RE='^ci/fuzz/corpus/|^ci/fuzz/regressions/|(^|/)vendor/|(^|/)objs/|(^|/)\.build/|(^|/)node_modules/|(^|/)\.venv/'
 
 # lint_files <match-regex> [explicit files...]
 lint_files() {

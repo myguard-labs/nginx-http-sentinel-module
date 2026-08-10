@@ -15,7 +15,9 @@
 #      .gcda on a graceful exit, which is how the worker's arcs reach disk;
 #      Test::Nginx stops the server between blocks, so this needs no special
 #      handling, but a test that KILLs nginx contributes nothing.
-#   4. gcovr over the module's own src/ only.
+#   4. ci/tools/test_runtime.py against the same instrumented server -> the
+#      multi-phase live request, Redis, tarpit, metrics and feed paths.
+#   5. gcovr over the module's own src/ only.
 #
 # Env:
 #   COVERAGE_FAIL_UNDER   if set, gcovr exits non-zero below this line %.
@@ -36,7 +38,7 @@
 # a 200k-line upstream tree and the module's own numbers vanish into it. The
 # module's sources are the coverage target; upstream nginx is not ours to test.
 #
-# Extend: a new test layer belongs between steps 2 and 3, before gcovr runs --
+# Extend: a new test layer belongs before gcovr runs --
 # adding it after the report is generated silently contributes nothing.
 
 set -euo pipefail
@@ -102,6 +104,12 @@ TEST_NGINX_TIMEOUT="${TEST_NGINX_TIMEOUT:-20}" \
 TEST_NGINX_PORT="${TEST_BASE_PORT:-18880}" \
 TEST_NGINX_SERVROOT="$ROOT/ci/t/servroot" \
     prove ci/t/
+
+echo "==> Runtime suite against the instrumented server"
+python3 ci/tools/test_runtime.py \
+    --port "${TEST_BASE_PORT:-18880}" \
+    --nginx-binary "$BUILD/objs/nginx" \
+    --module "$BUILD/objs/ngx_http_sentinel_module.so"
 
 echo "==> Report"
 mkdir -p "$OUT"
