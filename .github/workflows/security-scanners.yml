@@ -43,10 +43,10 @@ jobs:
           # semgrep: isolate via pipx (PEP 668 blocks a bare pip3 install into
           # the system Python on the Ubuntu 24.04 self-hosted runner).
           if command -v pipx >/dev/null; then
-            pipx install --quiet semgrep
+            pipx install --quiet 'semgrep==1.169.0'
             echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           else
-            pip3 install --quiet --user --break-system-packages semgrep
+            pip3 install --quiet --user --break-system-packages 'semgrep==1.169.0'
             echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           fi
       - name: Restore module-build caches
@@ -85,8 +85,17 @@ jobs:
           exit "$status"
       - name: semgrep
         run: |
+          set -euo pipefail
+          # Full report first; INFO remains visible in the uploaded artifact.
           semgrep scan --config p/c --config p/security-audit \
+            --jobs=1 --metrics=off \
             "$GITHUB_WORKSPACE/src/" 2>&1 | tee semgrep.log || true
+          # Gate at the same WARNING floor and with the same load-stable flags
+          # as ci/linter/lint-c.sh. Fatal scanner errors also fail this step.
+          semgrep scan --config p/c --config p/security-audit \
+            --severity=WARNING --severity=ERROR --error \
+            --jobs=1 --metrics=off \
+            "$GITHUB_WORKSPACE/src/" 2>&1 | tee -a semgrep.log
       - name: Upload reports
         if: always()
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
