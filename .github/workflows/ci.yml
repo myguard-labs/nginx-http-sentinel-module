@@ -52,6 +52,6 @@ jobs:
     name: CodeQL
     permissions:
       contents: read
-      security-events: write
-      actions: read
+      security-events: write  # CodeQL uploads SARIF to code scanning.
+      actions: read           # CodeQL reads workflow metadata for analysis.
     uses: ./.github/workflows/codeql.yml

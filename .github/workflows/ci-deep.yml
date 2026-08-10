@@ -134,6 +134,8 @@ jobs:
     steps:
       - name: Checkout module
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          persist-credentials: false
 
       - name: Load version pins
         run: bash .github/scripts/load-versions.sh
@@ -146,9 +148,21 @@ jobs:
             libhiredis-dev
 
       - name: Select fuzz duration
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          DISPATCH_FUZZ_SECONDS: ${{ github.event.inputs.fuzz_seconds }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "FUZZ_SECS=${{ github.event.inputs.fuzz_seconds }}" >> "$GITHUB_ENV"
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            printf '%s' "$DISPATCH_FUZZ_SECONDS" | grep -qE '^[0-9]{1,5}$' || {
+              echo "fuzz_seconds must be 1-5 decimal digits" >&2
+              exit 1
+            }
+            [ "$DISPATCH_FUZZ_SECONDS" -ge 1 ] && [ "$DISPATCH_FUZZ_SECONDS" -le 86400 ] || {
+              echo "fuzz_seconds must be in 1..86400" >&2
+              exit 1
+            }
+            echo "FUZZ_SECS=$DISPATCH_FUZZ_SECONDS" >> "$GITHUB_ENV"
           else
             echo "FUZZ_SECS=3600" >> "$GITHUB_ENV"
           fi
@@ -211,12 +225,15 @@ jobs:
         env:
           DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
           DISCORD_CHANNEL_BUILDS: ${{ secrets.DISCORD_CHANNEL_BUILDS }}
+          REPOSITORY: ${{ github.repository }}
+          SERVER_URL: ${{ github.server_url }}
+          RUN_ID: ${{ github.run_id }}
         run: |
           [ -n "$DISCORD_BOT_TOKEN" ] || exit 0
           curl -fsS -X POST -H "Authorization: Bot $DISCORD_BOT_TOKEN" \
             -H "Content-Type: application/json" \
             "https://discord.com/api/v10/channels/$DISCORD_CHANNEL_BUILDS/messages" \
-            -d "{\"content\":\"🔴 ${{ github.repository }} — CI Deep / fuzz FAILED. ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\"}" || true
+            -d "{\"content\":\"🔴 $REPOSITORY — CI Deep / fuzz FAILED. $SERVER_URL/$REPOSITORY/actions/runs/$RUN_ID\"}" || true
 
   memcheck:
     name: Valgrind Memcheck soak
@@ -227,6 +244,8 @@ jobs:
     steps:
       - name: Checkout module
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          persist-credentials: false
       - name: Load version pins
         run: bash .github/scripts/load-versions.sh
       - name: Install dependencies
@@ -255,12 +274,15 @@ jobs:
         env:
           DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
           DISCORD_CHANNEL_BUILDS: ${{ secrets.DISCORD_CHANNEL_BUILDS }}
+          REPOSITORY: ${{ github.repository }}
+          SERVER_URL: ${{ github.server_url }}
+          RUN_ID: ${{ github.run_id }}
         run: |
           [ -n "$DISCORD_BOT_TOKEN" ] || exit 0
           curl -fsS -X POST -H "Authorization: Bot $DISCORD_BOT_TOKEN" \
             -H "Content-Type: application/json" \
             "https://discord.com/api/v10/channels/$DISCORD_CHANNEL_BUILDS/messages" \
-            -d "{\"content\":\"🔴 ${{ github.repository }} — CI Deep / memcheck FAILED. ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\"}" || true
+            -d "{\"content\":\"🔴 $REPOSITORY — CI Deep / memcheck FAILED. $SERVER_URL/$REPOSITORY/actions/runs/$RUN_ID\"}" || true
 
   helgrind:
     name: Valgrind Helgrind soak
@@ -271,6 +293,8 @@ jobs:
     steps:
       - name: Checkout module
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          persist-credentials: false
       - name: Load version pins
         run: bash .github/scripts/load-versions.sh
       - name: Install dependencies
@@ -299,12 +323,15 @@ jobs:
         env:
           DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
           DISCORD_CHANNEL_BUILDS: ${{ secrets.DISCORD_CHANNEL_BUILDS }}
+          REPOSITORY: ${{ github.repository }}
+          SERVER_URL: ${{ github.server_url }}
+          RUN_ID: ${{ github.run_id }}
         run: |
           [ -n "$DISCORD_BOT_TOKEN" ] || exit 0
           curl -fsS -X POST -H "Authorization: Bot $DISCORD_BOT_TOKEN" \
             -H "Content-Type: application/json" \
             "https://discord.com/api/v10/channels/$DISCORD_CHANNEL_BUILDS/messages" \
-            -d "{\"content\":\"🔴 ${{ github.repository }} — CI Deep / helgrind FAILED. ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\"}" || true
+            -d "{\"content\":\"🔴 $REPOSITORY — CI Deep / helgrind FAILED. $SERVER_URL/$REPOSITORY/actions/runs/$RUN_ID\"}" || true
 
   scanners:
     name: Security scanners
@@ -313,6 +340,8 @@ jobs:
     steps:
       - name: Checkout module
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          persist-credentials: false
       - name: Load version pins
         run: bash .github/scripts/load-versions.sh
       - name: Install dependencies

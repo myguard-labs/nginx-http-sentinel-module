@@ -1,0 +1,3 @@
+[codespell]
+# Protocol abbreviation (Transfer-Encoding) and parser variable (content length).
+ignore-words-list = te,clen

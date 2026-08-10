@@ -64,8 +64,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--module")
     parser.add_argument("--runner", default="")
     parser.add_argument("--single-process", action="store_true")
-    parser.add_argument("--controls-only", action="store_true",
-                        help="run only baseline/concurrency/reload controls")
+    parser.add_argument(
+        "--controls-only",
+        action="store_true",
+        help="run only baseline/concurrency/reload controls",
+    )
     parser.add_argument("--port", type=int, default=18881)
     return parser.parse_args()
 
@@ -81,8 +84,9 @@ def wait_port(port: int, timeout: float = 15.0) -> None:
     raise RuntimeError(f"nginx did not listen on 127.0.0.1:{port}")
 
 
-def fetch(port: int, path: str,
-          extra_headers: dict[str, str] | None = None) -> tuple[int, dict[str, str], str]:
+def fetch(
+    port: int, path: str, extra_headers: dict[str, str] | None = None
+) -> tuple[int, dict[str, str], str]:
     headers = {"Connection": "close", "User-Agent": "sentinel-ci/1.0"}
     if extra_headers:
         headers.update(extra_headers)
@@ -96,18 +100,25 @@ def fetch(port: int, path: str,
         return exc.code, {k.lower(): v for k, v in exc.headers.items()}, body
 
 
-def expect_status(port: int, path: str, expected: int,
-                  extra_headers: dict[str, str] | None = None) -> None:
+def expect_status(
+    port: int, path: str, expected: int, extra_headers: dict[str, str] | None = None
+) -> None:
     status, _, _ = fetch(port, path, extra_headers)
     if status != expected:
         raise AssertionError(f"{path}: expected HTTP {expected}, got {status}")
 
 
-def nginx_config(root: pathlib.Path, port: int,
-                 module: pathlib.Path | None, workers: int,
-                 tarpit_max_conns: int = 256,
-                 cs_feed: str = "", cs_max_bytes: str = "16m",
-                 redis_host: str = "", redis_port: int = 0) -> str:
+def nginx_config(
+    root: pathlib.Path,
+    port: int,
+    module: pathlib.Path | None,
+    workers: int,
+    tarpit_max_conns: int = 256,
+    cs_feed: str = "",
+    cs_max_bytes: str = "16m",
+    redis_host: str = "",
+    redis_port: int = 0,
+) -> str:
     load = f"load_module {module};\n" if module else ""
     # TEST 20 (Redis multi-box): a crowdsec zone is required so pulled bans have
     # somewhere to land. /redis-block enforces; a bot UA scores into the block
@@ -669,9 +680,15 @@ http {{
 
 
 class Nginx:
-    def __init__(self, binary: pathlib.Path, module: pathlib.Path | None,
-                 root: pathlib.Path, port: int, runner: str,
-                 single_process: bool) -> None:
+    def __init__(
+        self,
+        binary: pathlib.Path,
+        module: pathlib.Path | None,
+        root: pathlib.Path,
+        port: int,
+        runner: str,
+        single_process: bool,
+    ) -> None:
         self.binary = binary
         self.module = module
         self.root = root
@@ -688,8 +705,9 @@ class Nginx:
         self.process: subprocess.Popen[str] | None = None
         self.output_path = root / "nginx-output.log"
 
-    def write_config(self, tarpit_max_conns: int | None = None,
-                     cs_feed: str | None = None) -> None:
+    def write_config(
+        self, tarpit_max_conns: int | None = None, cs_feed: str | None = None
+    ) -> None:
         if tarpit_max_conns is None:
             tarpit_max_conns = self.tarpit_max_conns
         else:
@@ -705,11 +723,24 @@ class Nginx:
         html.mkdir(parents=True, exist_ok=True)
         # Static targets for the tarpit/shadow/cs locations (served in the
         # CONTENT phase so PREACCESS — and the sentinel handler — runs).
-        for name in ("tarpit", "tarpit-life", "tarpit-maze", "tarpit-shadow", "cs",
-                     "block", "concurrent-block", "block-close", "block-shadow",
-                     "block-ttl",
-                     "route-strict", "route-lax", "pow", "cs-sink",
-                     "redis-block", "redis-pull"):
+        for name in (
+            "tarpit",
+            "tarpit-life",
+            "tarpit-maze",
+            "tarpit-shadow",
+            "cs",
+            "block",
+            "concurrent-block",
+            "block-close",
+            "block-shadow",
+            "block-ttl",
+            "route-strict",
+            "route-lax",
+            "pow",
+            "cs-sink",
+            "redis-block",
+            "redis-pull",
+        ):
             (html / name).write_text("ok\n", encoding="ascii")
         # PoW bypass target (served in CONTENT phase once challenge passes).
         (html / "pow").write_text("pow-ok", encoding="ascii")
@@ -717,18 +748,28 @@ class Nginx:
         (html / "throttle").write_text("x" * 16384, encoding="ascii")
         (html / "shield").write_text("shield-origin-ok", encoding="ascii")
         (self.root / "conf" / "nginx.conf").write_text(
-            nginx_config(self.root, self.port, self.module, workers,
-                         tarpit_max_conns=tarpit_max_conns,
-                         cs_feed=cs_feed,
-                         cs_max_bytes=self.cs_max_bytes,
-                         redis_host=self.redis_host,
-                         redis_port=self.redis_port),
+            nginx_config(
+                self.root,
+                self.port,
+                self.module,
+                workers,
+                tarpit_max_conns=tarpit_max_conns,
+                cs_feed=cs_feed,
+                cs_max_bytes=self.cs_max_bytes,
+                redis_host=self.redis_host,
+                redis_port=self.redis_port,
+            ),
             encoding="ascii",
         )
 
     def command(self, test: bool = False) -> list[str]:
-        cmd = [str(self.binary), "-p", str(self.root),
-               "-c", str(self.root / "conf" / "nginx.conf")]
+        cmd = [
+            str(self.binary),
+            "-p",
+            str(self.root),
+            "-c",
+            str(self.root / "conf" / "nginx.conf"),
+        ]
         if test:
             cmd.append("-t")
             return cmd
@@ -740,8 +781,11 @@ class Nginx:
 
     def config_test(self) -> None:
         result = subprocess.run(
-            self.command(test=True), text=True,
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=20,
+            self.command(test=True),
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            timeout=20,
         )
         if result.returncode != 0:
             raise RuntimeError(f"nginx -t failed:\n{result.stdout}")
@@ -749,10 +793,14 @@ class Nginx:
     def start(self) -> None:
         self.write_config()
         output = self.output_path.open("a", encoding="utf-8")
-        self.process = _track(subprocess.Popen(
-            self.command(), text=True,
-            stdout=output, stderr=subprocess.STDOUT,
-        ))
+        self.process = _track(
+            subprocess.Popen(
+                self.command(),
+                text=True,
+                stdout=output,
+                stderr=subprocess.STDOUT,
+            )
+        )
         output.close()
         try:
             wait_port(self.port)
@@ -773,8 +821,11 @@ class Nginx:
         rc = self.process.returncode
         self.process = None
         if rc not in (0, -signal.SIGTERM):
-            output = (self.output_path.read_text(encoding="utf-8", errors="replace")
-                      if self.output_path.exists() else "")
+            output = (
+                self.output_path.read_text(encoding="utf-8", errors="replace")
+                if self.output_path.exists()
+                else ""
+            )
             raise RuntimeError(f"nginx exited with {rc}:\n{output}")
 
     def reload(self) -> None:
@@ -782,9 +833,19 @@ class Nginx:
         error_log = self.root / "logs" / "error.log"
         before = count_log_matches(error_log, r"start worker process")
         result = subprocess.run(
-            [str(self.binary), "-p", str(self.root),
-             "-c", str(self.root / "conf" / "nginx.conf"), "-s", "reload"],
-            text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=20,
+            [
+                str(self.binary),
+                "-p",
+                str(self.root),
+                "-c",
+                str(self.root / "conf" / "nginx.conf"),
+                "-s",
+                "reload",
+            ],
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            timeout=20,
         )
         if result.returncode != 0:
             raise RuntimeError(f"nginx reload failed:\n{result.stdout}")
@@ -798,16 +859,16 @@ class Nginx:
     def assert_clean_logs(self) -> None:
         paths = [self.output_path, self.root / "logs" / "error.log"]
         combined = "\n".join(
-            p.read_text(encoding="utf-8", errors="replace")
-            for p in paths if p.exists()
+            p.read_text(encoding="utf-8", errors="replace") for p in paths if p.exists()
         )
         for marker in SANITIZER_MARKERS:
             if marker == "ERROR SUMMARY:" and "ERROR SUMMARY: 0 errors" in combined:
                 continue
             if marker in combined:
                 raise AssertionError(f"runtime checker marker found: {marker!r}")
-        fatal = [ln for ln in combined.splitlines()
-                 if "[alert]" in ln or "[emerg]" in ln]
+        fatal = [
+            ln for ln in combined.splitlines() if "[alert]" in ln or "[emerg]" in ln
+        ]
         if fatal:
             raise AssertionError("nginx logged a fatal condition:\n" + "\n".join(fatal))
 
@@ -832,13 +893,17 @@ def test_concurrent_bot_requests(port: int) -> None:
     32 results differ from the asserted 403 verdict.
     """
     with concurrent.futures.ThreadPoolExecutor(max_workers=16) as pool:
-        results = list(pool.map(
-            lambda _: fetch(port, "/concurrent-block", {"User-Agent": BOT_UA})[0],
-            range(32),
-        ))
+        results = list(
+            pool.map(
+                lambda _: fetch(port, "/concurrent-block", {"User-Agent": BOT_UA})[0],
+                range(32),
+            )
+        )
     wrong = [status for status in results if status != 403]
     if wrong:
-        raise AssertionError(f"concurrent bot requests: {len(wrong)}/32 were not blocked")
+        raise AssertionError(
+            f"concurrent bot requests: {len(wrong)}/32 were not blocked"
+        )
     print("  R1 concurrent-bot-requests: PASS")
 
 
@@ -870,8 +935,7 @@ def test_reload_under_load(nginx: Nginx) -> None:
     print(f"  R2 reload-under-load: PASS ({len(statuses)} requests)")
 
 
-def open_slow_connection(port: int, path: str,
-                         ua: str = BOT_UA) -> socket.socket:
+def open_slow_connection(port: int, path: str, ua: str = BOT_UA) -> socket.socket:
     """Open a raw TCP connection, send HTTP/1.1 request, return the socket
     without reading the response - simulates a slow/non-reading client."""
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -893,12 +957,7 @@ def fetch_bare(port: int, path: str) -> int:
     default User-Agent, so this must be issued over a raw socket."""
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     s.connect(("127.0.0.1", port))
-    req = (
-        f"GET {path} HTTP/1.1\r\n"
-        f"Host: 127.0.0.1:{port}\r\n"
-        f"Connection: close\r\n"
-        f"\r\n"
-    )
+    req = f"GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
     s.sendall(req.encode())
     status, _ = read_response_head(s)
     s.close()
@@ -930,8 +989,11 @@ def count_log_matches(log_path: pathlib.Path, pattern: str) -> int:
     """Count lines in log_path matching pattern (re.search)."""
     if not log_path.exists():
         return 0
-    return sum(1 for ln in log_path.read_text(encoding="utf-8", errors="replace")
-               .splitlines() if re.search(pattern, ln))
+    return sum(
+        1
+        for ln in log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+        if re.search(pattern, ln)
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -941,12 +1003,15 @@ def count_log_matches(log_path: pathlib.Path, pattern: str) -> int:
 import zlib
 
 
-def build_feed(decisions: list[tuple[str, str, int]],
-               *, header: bool = True,
-               extra_comment: bool = True,
-               override_count: int | None = None,
-               corrupt_crc: bool = False,
-               truncate_body: bool = False) -> str:
+def build_feed(
+    decisions: list[tuple[str, str, int]],
+    *,
+    header: bool = True,
+    extra_comment: bool = True,
+    override_count: int | None = None,
+    corrupt_crc: bool = False,
+    truncate_body: bool = False,
+) -> str:
     """Build a flat crowdsec feed.
 
     decisions: list of (ip, action, expiry_epoch).
@@ -993,8 +1058,9 @@ def cs_score(root: pathlib.Path) -> int:
     log = root / "logs" / "cs.log"
     if not log.exists():
         return -1
-    lines = [ln.split() for ln in
-             log.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    lines = [
+        ln.split() for ln in log.read_text(encoding="utf-8").splitlines() if ln.strip()
+    ]
     if not lines:
         return -1
     return int(lines[-1][1])
@@ -1002,14 +1068,16 @@ def cs_score(root: pathlib.Path) -> int:
 
 def cs_verdict(root: pathlib.Path) -> str:
     log = root / "logs" / "cs.log"
-    lines = [ln.split() for ln in
-             log.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    lines = [
+        ln.split() for ln in log.read_text(encoding="utf-8").splitlines() if ln.strip()
+    ]
     return lines[-1][2] if lines else ""
 
 
 # ---------------------------------------------------------------------------
 # Phase 2 CI tests
 # ---------------------------------------------------------------------------
+
 
 def test_tarpit_bounds_parse(nginx: "Nginx") -> None:
     """T2.7 - out-of-range tarpit directives must be rejected at parse time."""
@@ -1020,8 +1088,7 @@ def test_tarpit_bounds_parse(nginx: "Nginx") -> None:
         ("sentinel_tarpit_bytes 0", "bytes=0 below 1 lower bound"),
         ("sentinel_tarpit_bytes 99999", "bytes=99999 above 65536 upper bound"),
         ("sentinel_tarpit_max_lifetime 500", "lifetime 500ms below 1000 lower bound"),
-        ("sentinel_tarpit_max_lifetime 999999999",
-         "lifetime above 600000 upper bound"),
+        ("sentinel_tarpit_max_lifetime 999999999", "lifetime above 600000 upper bound"),
         ("sentinel_block_status 200", "block_status 200 below 400 lower bound"),
         ("sentinel_block_status 600", "block_status 600 above 599 upper bound"),
         ("sentinel_block_ttl -1", "block_ttl negative rejected"),
@@ -1059,15 +1126,15 @@ http {{
             bad_path = bad_root / "conf" / "nginx-bad.conf"
             bad_path.write_text(bad_conf, encoding="ascii")
             result = subprocess.run(
-                [str(nginx.binary), "-p", str(bad_root),
-                 "-c", str(bad_path), "-t"],
-                text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                [str(nginx.binary), "-p", str(bad_root), "-c", str(bad_path), "-t"],
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
                 timeout=20,
             )
             if result.returncode == 0:
                 raise AssertionError(
-                    f"T2.7: nginx accepted invalid {reason!r} - "
-                    f"should have rejected it"
+                    f"T2.7: nginx accepted invalid {reason!r} - should have rejected it"
                 )
     print("  T2.7 bounds-parse: PASS")
 
@@ -1126,9 +1193,10 @@ http {{
             bad_path = bad_root / "conf" / "nginx-velbad.conf"
             bad_path.write_text(bad_conf, encoding="ascii")
             result = subprocess.run(
-                [str(nginx.binary), "-p", str(bad_root),
-                 "-c", str(bad_path), "-t"],
-                text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                [str(nginx.binary), "-p", str(bad_root), "-c", str(bad_path), "-t"],
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
                 timeout=20,
             )
             if result.returncode == 0:
@@ -1148,13 +1216,12 @@ def test_shadow_never_tarpits(port: int) -> None:
     """T2.5 - shadow mode: response is immediate/normal; counter stays 0."""
     # A normal fetch with bot UA must succeed quickly (no drip).
     start = time.monotonic()
-    status, _, _body = fetch(port, "/tarpit-shadow",
-                            extra_headers={"User-Agent": BOT_UA})
+    status, _, _body = fetch(
+        port, "/tarpit-shadow", extra_headers={"User-Agent": BOT_UA}
+    )
     elapsed = time.monotonic() - start
     if status != 200:
-        raise AssertionError(
-            f"T2.5: shadow mode returned {status}, expected 200"
-        )
+        raise AssertionError(f"T2.5: shadow mode returned {status}, expected 200")
     if elapsed > 2.0:
         raise AssertionError(
             f"T2.5: shadow mode took {elapsed:.2f}s - looks like it tarpitted"
@@ -1229,16 +1296,17 @@ def test_tarpit_lifetime_timeout(port: int) -> None:
         )
     if elapsed > 4.0:
         raise AssertionError(
-            f"T2.2c: lifetime exceeded 4s ({elapsed:.2f}s) - "
-            f"force-close did not fire"
+            f"T2.2c: lifetime exceeded 4s ({elapsed:.2f}s) - force-close did not fire"
         )
     time.sleep(0.3)
     print(f"  T2.2c lifetime-timeout: PASS (elapsed={elapsed:.2f}s)")
 
 
-def test_tarpit_cap_flood(port: int, root: pathlib.Path,
-                          cap: int = 4, flood: int = 20) -> None:
+def test_tarpit_cap_flood(
+    port: int, root: pathlib.Path, cap: int = 4, flood: int = 20
+) -> None:
     """T2.1 - conn-cap enforced: at most `cap` tarpitted; rest get 444."""
+
     def connect_one(results: list) -> None:
         try:
             # Use the long-lived location so all flood connections contend for
@@ -1251,9 +1319,10 @@ def test_tarpit_cap_flood(port: int, root: pathlib.Path,
             results.append((0, None))
 
     results: list = []
-    threads = [threading.Thread(target=connect_one, args=(results,),
-                                daemon=True)
-               for _ in range(flood)]
+    threads = [
+        threading.Thread(target=connect_one, args=(results,), daemon=True)
+        for _ in range(flood)
+    ]
     for t in threads:
         t.start()
     for t in threads:
@@ -1261,7 +1330,7 @@ def test_tarpit_cap_flood(port: int, root: pathlib.Path,
 
     # Categorize: 200 = tarpitted; 0/connection-reset = 444 (raw close)
     tarpitted = sum(1 for status, _ in results if status == 200)
-    closed     = sum(1 for status, _ in results if status == 0)
+    closed = sum(1 for status, _ in results if status == 0)
 
     # Close all open sockets.
     for _status, s in results:
@@ -1278,11 +1347,11 @@ def test_tarpit_cap_flood(port: int, root: pathlib.Path,
             f"T2.1: cap={cap} but {tarpitted} connections got 200 (tarpitted)"
         )
     if tarpitted == 0:
-        raise AssertionError(
-            "T2.1: no connections were tarpitted at all (tarpitted=0)"
-        )
-    print(f"  T2.1 cap-flood: PASS (cap={cap} flood={flood} "
-          f"tarpitted={tarpitted} closed={closed})")
+        raise AssertionError("T2.1: no connections were tarpitted at all (tarpitted=0)")
+    print(
+        f"  T2.1 cap-flood: PASS (cap={cap} flood={flood} "
+        f"tarpitted={tarpitted} closed={closed})"
+    )
 
 
 def test_softban_ttl(port: int) -> None:
@@ -1293,24 +1362,21 @@ def test_softban_ttl(port: int) -> None:
     404 flood, so the clean baseline starts at errrate=0.
     """
     # 1. Bot UA forces VERDICT_BLOCK -> 403 AND persists a 2s self-ban.
-    expect_status(port, "/block-ttl", 403,
-                  extra_headers={"User-Agent": BOT_UA})
+    expect_status(port, "/block-ttl", 403, extra_headers={"User-Agent": BOT_UA})
     # 2. Clean UA, same identity (127.0.0.1), within ttl: the persisted self-ban
     #    short-circuits (errrate_blocked -> w_blocked re-crosses block=1) -> 403.
-    status, _, _ = fetch(port, "/block-ttl",
-                         extra_headers={"User-Agent": "curl/8.0"})
+    status, _, _ = fetch(port, "/block-ttl", extra_headers={"User-Agent": "curl/8.0"})
     if status != 403:
         raise AssertionError(
-            f"TEST 11 softban: clean UA within ttl must still block (403); "
-            f"got {status}")
+            f"TEST 11 softban: clean UA within ttl must still block (403); got {status}"
+        )
     # 3. After the ttl expires, the same clean UA is allowed again -> 200.
     time.sleep(3.0)
-    status, _, _ = fetch(port, "/block-ttl",
-                         extra_headers={"User-Agent": "curl/8.0"})
+    status, _, _ = fetch(port, "/block-ttl", extra_headers={"User-Agent": "curl/8.0"})
     if status != 200:
         raise AssertionError(
-            f"TEST 11 softban: clean UA after ttl expiry must pass (200); "
-            f"got {status}")
+            f"TEST 11 softban: clean UA after ttl expiry must pass (200); got {status}"
+        )
     print("  TEST 11 softban-ttl: PASS (block=403, within-ttl=403, expired=200)")
 
 
@@ -1329,7 +1395,8 @@ def test_throttle(port: int) -> None:
     """
     req = urllib.request.Request(
         f"http://127.0.0.1:{port}/throttle",
-        headers={"Connection": "close", "User-Agent": BOT_UA})
+        headers={"Connection": "close", "User-Agent": BOT_UA},
+    )
     with urllib.request.urlopen(req, timeout=20) as resp:
         status = resp.status
         thr = resp.headers.get("X-Sentinel-Throttled", "")
@@ -1337,14 +1404,16 @@ def test_throttle(port: int) -> None:
 
     if status != 200:
         raise AssertionError(
-            f"TEST 12 throttle: expected 200 (throttled, not tarpit/444); "
-            f"got {status}")
+            f"TEST 12 throttle: expected 200 (throttled, not tarpit/444); got {status}"
+        )
     if thr != "1":
         raise AssertionError(
-            f"TEST 12 throttle: $sentinel_throttled must be 1; got {thr!r}")
+            f"TEST 12 throttle: $sentinel_throttled must be 1; got {thr!r}"
+        )
     if len(body) != 16384:
         raise AssertionError(
-            f"TEST 12 throttle: short/corrupt body {len(body)} (expected 16384)")
+            f"TEST 12 throttle: short/corrupt body {len(body)} (expected 16384)"
+        )
     print(f"  TEST 12 throttle: PASS (200, throttled=1, body={len(body)}B)")
 
 
@@ -1357,7 +1426,8 @@ def test_shield(port: int) -> None:
     """
     req = urllib.request.Request(
         f"http://127.0.0.1:{port}/shield",
-        headers={"Connection": "close", "User-Agent": BOT_UA})
+        headers={"Connection": "close", "User-Agent": BOT_UA},
+    )
     with urllib.request.urlopen(req, timeout=20) as resp:
         status = resp.status
         shd = resp.headers.get("X-Sentinel-Shield", "")
@@ -1365,14 +1435,12 @@ def test_shield(port: int) -> None:
 
     if status != 200:
         raise AssertionError(
-            f"TEST 19 shield: expected 200 (shielded, not tarpit/444); "
-            f"got {status}")
+            f"TEST 19 shield: expected 200 (shielded, not tarpit/444); got {status}"
+        )
     if shd != "1":
-        raise AssertionError(
-            f"TEST 19 shield: $sentinel_shield must be 1; got {shd!r}")
+        raise AssertionError(f"TEST 19 shield: $sentinel_shield must be 1; got {shd!r}")
     if body != b"shield-origin-ok":
-        raise AssertionError(
-            f"TEST 19 shield: unexpected body {body!r}")
+        raise AssertionError(f"TEST 19 shield: unexpected body {body!r}")
     print("  TEST 19 shield: PASS (200, shield=1, origin served)")
 
 
@@ -1392,40 +1460,42 @@ def test_metrics_status(port: int) -> None:
     # 1. A bot UA on /block -> 403 (BLOCK verdict, bot signal).
     req = urllib.request.Request(
         f"http://127.0.0.1:{port}/block",
-        headers={"Connection": "close", "User-Agent": BOT_UA})
+        headers={"Connection": "close", "User-Agent": BOT_UA},
+    )
     try:
         with urllib.request.urlopen(req, timeout=20):
             pass
     except urllib.error.HTTPError as e:
         if e.code != 403:
             raise AssertionError(
-                f"TEST 21 metrics: expected 403 on bot /block; got {e.code}") from e
+                f"TEST 21 metrics: expected 403 on bot /block; got {e.code}"
+            ) from e
 
     # 2. A clean request on /allow-test -> 200 (ALLOW verdict).
     req = urllib.request.Request(
-        f"http://127.0.0.1:{port}/allow-test",
-        headers={"Connection": "close"})
+        f"http://127.0.0.1:{port}/allow-test", headers={"Connection": "close"}
+    )
     with urllib.request.urlopen(req, timeout=20):
         pass
 
     # 3. Scrape the exposition.
     req = urllib.request.Request(
-        f"http://127.0.0.1:{port}/sentinel-status",
-        headers={"Connection": "close"})
+        f"http://127.0.0.1:{port}/sentinel-status", headers={"Connection": "close"}
+    )
     with urllib.request.urlopen(req, timeout=20) as resp:
         ctype = resp.headers.get("Content-Type", "")
         text = resp.read().decode("ascii", "replace")
 
     if "text/plain" not in ctype or "version=0.0.4" not in ctype:
-        raise AssertionError(
-            f"TEST 21 metrics: bad Content-Type {ctype!r}")
+        raise AssertionError(f"TEST 21 metrics: bad Content-Type {ctype!r}")
 
     def metric(line_prefix: str) -> int:
         for line in text.splitlines():
             if line.startswith(line_prefix):
                 return int(line.rsplit(None, 1)[1])
         raise AssertionError(
-            f"TEST 21 metrics: line {line_prefix!r} missing from:\n{text}")
+            f"TEST 21 metrics: line {line_prefix!r} missing from:\n{text}"
+        )
 
     req_total = metric("sentinel_requests_total ")
     block_v = metric('sentinel_verdict_total{v="block"} ')
@@ -1433,17 +1503,20 @@ def test_metrics_status(port: int) -> None:
 
     if req_total <= 0:
         raise AssertionError(
-            f"TEST 21 metrics: requests_total must be >0; got {req_total}")
+            f"TEST 21 metrics: requests_total must be >0; got {req_total}"
+        )
     if block_v < 1:
         raise AssertionError(
-            f"TEST 21 metrics: verdict_total{{v=block}} must be >=1; "
-            f"got {block_v}")
+            f"TEST 21 metrics: verdict_total{{v=block}} must be >=1; got {block_v}"
+        )
     if bot_s < 1:
         raise AssertionError(
-            f"TEST 21 metrics: signal_total{{s=bot}} must be >=1; got {bot_s}")
+            f"TEST 21 metrics: signal_total{{s=bot}} must be >=1; got {bot_s}"
+        )
 
-    print(f"  TEST 21 metrics: PASS (requests={req_total}, "
-          f"block={block_v}, bot={bot_s})")
+    print(
+        f"  TEST 21 metrics: PASS (requests={req_total}, block={block_v}, bot={bot_s})"
+    )
 
 
 def test_cs_sink(port: int, root: pathlib.Path) -> None:
@@ -1457,14 +1530,16 @@ def test_cs_sink(port: int, root: pathlib.Path) -> None:
     """
     req = urllib.request.Request(
         f"http://127.0.0.1:{port}/cs-sink",
-        headers={"Connection": "close", "User-Agent": BOT_UA})
+        headers={"Connection": "close", "User-Agent": BOT_UA},
+    )
     try:
         with urllib.request.urlopen(req, timeout=20):
             pass
     except urllib.error.HTTPError as e:
         if e.code != 403:
             raise AssertionError(
-                f"TEST 22 cs-sink: expected 403 on bot /cs-sink; got {e.code}") from e
+                f"TEST 22 cs-sink: expected 403 on bot /cs-sink; got {e.code}"
+            ) from e
 
     sink = root / "logs" / "cs-sink.json"
     deadline = time.time() + 8
@@ -1478,13 +1553,18 @@ def test_cs_sink(port: int, root: pathlib.Path) -> None:
 
     if '"value":"127.0.0.1"' not in content:
         raise AssertionError(
-            f"TEST 22 cs-sink: decisions file missing our IP; got:\n{content!r}")
-    for needle in ('"scope":"Ip"', '"scenario":"sentinel/http-abuse"',
-                   '"origin":"sentinel"', '"duration":"'):
+            f"TEST 22 cs-sink: decisions file missing our IP; got:\n{content!r}"
+        )
+    for needle in (
+        '"scope":"Ip"',
+        '"scenario":"sentinel/http-abuse"',
+        '"origin":"sentinel"',
+        '"duration":"',
+    ):
         if needle not in content:
             raise AssertionError(
-                f"TEST 22 cs-sink: decisions line missing {needle!r}; "
-                f"got:\n{content!r}")
+                f"TEST 22 cs-sink: decisions line missing {needle!r}; got:\n{content!r}"
+            )
     print("  TEST 22 cs-sink: PASS (decisions file written w/ IP + scenario)")
 
 
@@ -1510,18 +1590,21 @@ def test_pow_challenge(port: int) -> None:
         raise AssertionError(f"TEST 18 pow: challenge expected 200, got {st}")
     if hdr.get("x-pow") != "challenge":
         raise AssertionError(
-            f"TEST 18 pow: expected X-Pow=challenge, got {hdr.get('x-pow')!r}")
+            f"TEST 18 pow: expected X-Pow=challenge, got {hdr.get('x-pow')!r}"
+        )
     if "crypto.subtle" not in body or "<!doctype html>" not in body.lower():
-        raise AssertionError(
-            "TEST 18 pow: challenge body missing PoW JS / HTML")
+        raise AssertionError("TEST 18 pow: challenge body missing PoW JS / HTML")
     if body == "pow-ok":
         raise AssertionError("TEST 18 pow: upstream leaked through challenge")
 
     # 2. Replicate the stateless challenge = HMAC(secret, ip4 || bucket).
     bucket = int(time.time()) // TTL
-    ip = bytes((127, 0, 0, 1))            # loopback binary_remote_addr
-    challenge = _hmac.new(SECRET, ip + str(bucket).encode(),
-                          hashlib.sha256).hexdigest().encode()
+    ip = bytes((127, 0, 0, 1))  # loopback binary_remote_addr
+    challenge = (
+        _hmac.new(SECRET, ip + str(bucket).encode(), hashlib.sha256)
+        .hexdigest()
+        .encode()
+    )
 
     def leading_zero_bits(d: bytes) -> int:
         n = 0
@@ -1536,8 +1619,9 @@ def test_pow_challenge(port: int) -> None:
         return n
 
     nonce = 0
-    while leading_zero_bits(
-            hashlib.sha256(challenge + str(nonce).encode()).digest()) < 1:
+    while (
+        leading_zero_bits(hashlib.sha256(challenge + str(nonce).encode()).digest()) < 1
+    ):
         nonce += 1
         if nonce > 100000:
             raise AssertionError("TEST 18 pow: could not solve difficulty 1")
@@ -1548,15 +1632,17 @@ def test_pow_challenge(port: int) -> None:
     st, hdr, body = fetch(port, "/pow", extra_headers=sh)
     if st != 200 or body != "pow-ok":
         raise AssertionError(
-            f"TEST 18 pow: solved request expected 200/pow-ok, got {st}/{body!r}")
+            f"TEST 18 pow: solved request expected 200/pow-ok, got {st}/{body!r}"
+        )
     if hdr.get("x-pow") != "verified":
         raise AssertionError(
-            f"TEST 18 pow: expected X-Pow=verified, got {hdr.get('x-pow')!r}")
+            f"TEST 18 pow: expected X-Pow=verified, got {hdr.get('x-pow')!r}"
+        )
     setck = hdr.get("set-cookie", "")
     if "__sentinel_pow=" not in setck:
         raise AssertionError("TEST 18 pow: no bypass Set-Cookie issued")
 
-    # 4. Re-use the issued cookie -> bypass directly.
+    # 4. Reuse the issued cookie -> bypass directly.
     cookie_val = setck.split(";", 1)[0]
     ch = dict(BOT)
     ch["Cookie"] = cookie_val
@@ -1564,7 +1650,8 @@ def test_pow_challenge(port: int) -> None:
     if st != 200 or body != "pow-ok" or hdr.get("x-pow") != "verified":
         raise AssertionError(
             f"TEST 18 pow: valid cookie must bypass, got {st}/{body!r}/"
-            f"{hdr.get('x-pow')!r}")
+            f"{hdr.get('x-pow')!r}"
+        )
 
     # 5. Forged cookie (good shape, bad MAC) must FAIL CLOSED (re-challenge).
     expiry = int(time.time()) + TTL
@@ -1575,11 +1662,14 @@ def test_pow_challenge(port: int) -> None:
     if hdr.get("x-pow") != "challenge" or body == "pow-ok":
         raise AssertionError(
             "TEST 18 pow: forged cookie must re-challenge (fail closed), "
-            f"got X-Pow={hdr.get('x-pow')!r} body={body!r}")
+            f"got X-Pow={hdr.get('x-pow')!r} body={body!r}"
+        )
 
-    print("  TEST 18 pow: PASS "
-          f"(challenge->solve->cookie-bypass; forged cookie fails closed, "
-          f"nonce={nonce})")
+    print(
+        "  TEST 18 pow: PASS "
+        f"(challenge->solve->cookie-bypass; forged cookie fails closed, "
+        f"nonce={nonce})"
+    )
 
 
 def test_per_route_policy(port: int) -> None:
@@ -1594,10 +1684,8 @@ def test_per_route_policy(port: int) -> None:
 
     Same request bytes (identical bot UA), different location = different policy.
     """
-    expect_status(port, "/route-strict", 403,
-                  extra_headers={"User-Agent": BOT_UA})
-    expect_status(port, "/route-lax", 200,
-                  extra_headers={"User-Agent": BOT_UA})
+    expect_status(port, "/route-strict", 403, extra_headers={"User-Agent": BOT_UA})
+    expect_status(port, "/route-lax", 200, extra_headers={"User-Agent": BOT_UA})
     print("  TEST 13 per-route-policy: PASS (strict=403, lax=200, same bot UA)")
 
 
@@ -1622,11 +1710,12 @@ def test_tarpit_maze(port: int) -> None:
     if b"content-type: text/html" not in lower:
         raise AssertionError(
             "TEST 14 maze: expected Content-Type text/html; "
-            f"header block was {buf[:200]!r}")
+            f"header block was {buf[:200]!r}"
+        )
     if b'<a href="/' not in buf:
         raise AssertionError(
-            "TEST 14 maze: body has no decoy '<a href=\"/' link; "
-            f"got {len(buf)} bytes")
+            f"TEST 14 maze: body has no decoy '<a href=\"/' link; got {len(buf)} bytes"
+        )
     print(f"  TEST 14 maze: PASS (text/html, decoy links present, body={len(buf)}B)")
 
 
@@ -1640,15 +1729,24 @@ def test_tarpit_no_malloc_grep(src_dir: pathlib.Path) -> None:
 
     # Find the write_handler function body.
     match = re.search(
-        r'sentinel_tarpit_write_handler\s*\([^)]*\)\s*\{(.+?)^}',
-        text, re.DOTALL | re.MULTILINE
+        r"sentinel_tarpit_write_handler\s*\([^)]*\)\s*\{(.+?)^}",
+        text,
+        re.DOTALL | re.MULTILINE,
     )
     if not match:
-        raise AssertionError("T2.4: could not locate sentinel_tarpit_write_handler body")
+        raise AssertionError(
+            "T2.4: could not locate sentinel_tarpit_write_handler body"
+        )
 
     body = match.group(1)
-    bad_patterns = ["ngx_palloc", "ngx_pnalloc", "ngx_pcalloc",
-                    "ngx_create_temp_buf", "malloc(", "calloc("]
+    bad_patterns = [
+        "ngx_palloc",
+        "ngx_pnalloc",
+        "ngx_pcalloc",
+        "ngx_create_temp_buf",
+        "malloc(",
+        "calloc(",
+    ]
     for pat in bad_patterns:
         if pat in body:
             raise AssertionError(
@@ -1682,8 +1780,14 @@ def main() -> int:
         # errrate state, so running it inside the main instance would change
         # the scores asserted below. Isolation keeps the control first without
         # weakening either assertion.
-        baseline = Nginx(binary, module, root / "baseline", args.port + 10,
-                         args.runner, args.single_process)
+        baseline = Nginx(
+            binary,
+            module,
+            root / "baseline",
+            args.port + 10,
+            args.runner,
+            args.single_process,
+        )
         baseline.write_config()
         baseline.config_test()
         try:
@@ -1700,8 +1804,9 @@ def main() -> int:
             return 0
 
         # Config-test only first (cap=4 for flood test).
-        nginx = Nginx(binary, module, root / "server", args.port,
-                      args.runner, args.single_process)
+        nginx = Nginx(
+            binary, module, root / "server", args.port, args.runner, args.single_process
+        )
         nginx.write_config(tarpit_max_conns=4)
         nginx.config_test()
 
@@ -1722,9 +1827,11 @@ def main() -> int:
             vars_log = root / "server" / "logs" / "vars.log"
             if not vars_log.exists():
                 raise AssertionError("vars.log not written")
-            lines = [ln.split() for ln in
-                     vars_log.read_text(encoding="utf-8").splitlines()
-                     if ln.strip()]
+            lines = [
+                ln.split()
+                for ln in vars_log.read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
             if not lines:
                 raise AssertionError("vars.log is empty")
             for ln in lines:
@@ -1737,11 +1844,13 @@ def main() -> int:
                     raise AssertionError(f"expected verdict=allow, got {verdict!r}")
                 if len(ja4h) != 24:
                     raise AssertionError(
-                        f"expected ja4h 24 hex chars, got {len(ja4h)}: {ja4h!r}")
+                        f"expected ja4h 24 hex chars, got {len(ja4h)}: {ja4h!r}"
+                    )
 
             # TEST 4: bot UA in shadow mode - still 200 (no enforcement).
-            expect_status(args.port, "/shadow", 200,
-                          extra_headers={"User-Agent": "sqlmap/1.0"})
+            expect_status(
+                args.port, "/shadow", 200, extra_headers={"User-Agent": "sqlmap/1.0"}
+            )
 
             # TEST 5: errrate recording - score rises after repeated 404s.
             #
@@ -1773,9 +1882,11 @@ def main() -> int:
             probe_log = root / "server" / "logs" / "probe.log"
             if not probe_log.exists():
                 raise AssertionError("probe.log not written")
-            probe_lines = [ln.split() for ln in
-                           probe_log.read_text(encoding="utf-8").splitlines()
-                           if ln.strip()]
+            probe_lines = [
+                ln.split()
+                for ln in probe_log.read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
             if not probe_lines:
                 raise AssertionError("probe.log is empty")
             probe_score = int(probe_lines[-1][1])
@@ -1783,23 +1894,27 @@ def main() -> int:
                 raise AssertionError(
                     f"errrate recording: expected score > 0 after {N_ERRORS} "
                     f"404s, got score={probe_score} "
-                    f"(log handler may not be recording error events)")
+                    f"(log handler may not be recording error events)"
+                )
 
             # TEST 6: header-anomaly - a request with neither User-Agent nor
             # Accept must score >= sentinel_weight_header (default 25), while a
             # normal request (UA + Accept) scores 0 on the same location.
             if fetch_bare(args.port, "/header") != 200:
                 raise AssertionError("/header (bare): expected 200 in shadow mode")
-            fetch(args.port, "/header",
-                  extra_headers={"Accept": "text/html"})  # clean control
+            fetch(
+                args.port, "/header", extra_headers={"Accept": "text/html"}
+            )  # clean control
             time.sleep(0.3)
 
             header_log = root / "server" / "logs" / "header.log"
             if not header_log.exists():
                 raise AssertionError("header.log not written")
-            hlines = [ln.split() for ln in
-                      header_log.read_text(encoding="utf-8").splitlines()
-                      if ln.strip()]
+            hlines = [
+                ln.split()
+                for ln in header_log.read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
             if len(hlines) < 2:
                 raise AssertionError("header.log: expected >=2 lines")
             # Both requests share the 127.0.0.1 identity, so any errrate carried
@@ -1812,7 +1927,8 @@ def main() -> int:
                 raise AssertionError(
                     f"header-anomaly: bare request must exceed clean control by "
                     f">= 25 (weight_header); got bare={anomalous_score} "
-                    f"clean={clean_score}")
+                    f"clean={clean_score}"
+                )
 
             # TEST 7: honeypot — a request to /trap must yield $sentinel_honeypot=1
             # and score == 90 (w_honeypot); a request to /safe must give
@@ -1824,22 +1940,27 @@ def main() -> int:
             honeypot_log = root / "server" / "logs" / "honeypot.log"
             if not honeypot_log.exists():
                 raise AssertionError("honeypot.log not written")
-            hplines = [ln.split() for ln in
-                       honeypot_log.read_text(encoding="utf-8").splitlines()
-                       if ln.strip()]
+            hplines = [
+                ln.split()
+                for ln in honeypot_log.read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
             if len(hplines) < 2:
                 raise AssertionError(
-                    f"honeypot.log: expected >= 2 lines, got {len(hplines)}")
+                    f"honeypot.log: expected >= 2 lines, got {len(hplines)}"
+                )
             # First line is /trap (honeypot hit); second is /safe (miss).
-            trap_score  = int(hplines[0][1])
-            safe_score  = int(hplines[1][1])
+            trap_score = int(hplines[0][1])
+            safe_score = int(hplines[1][1])
             if trap_score < 90:
                 raise AssertionError(
                     f"honeypot: /trap score must be >= 90 (w_honeypot); "
-                    f"got {trap_score}")
+                    f"got {trap_score}"
+                )
             if safe_score != 0:
                 raise AssertionError(
-                    f"honeypot: /safe score must be 0; got {safe_score}")
+                    f"honeypot: /safe score must be 0; got {safe_score}"
+                )
 
             # TEST 8: velocity — send enough requests to exceed rate=3 within
             # the window; assert a later request logs $sentinel_score >= 30.
@@ -1855,18 +1976,22 @@ def main() -> int:
             vel_log = root / "server" / "logs" / "velocity.log"
             if not vel_log.exists():
                 raise AssertionError("velocity.log not written")
-            vlines = [ln.split() for ln in
-                      vel_log.read_text(encoding="utf-8").splitlines()
-                      if ln.strip()]
+            vlines = [
+                ln.split()
+                for ln in vel_log.read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
             if len(vlines) < 4:
                 raise AssertionError(
-                    f"velocity.log: expected >= 4 lines, got {len(vlines)}")
+                    f"velocity.log: expected >= 4 lines, got {len(vlines)}"
+                )
             # The last line (6th request) should have score >= 30 (velocity_exceeded=1).
             last_vel_score = int(vlines[-1][1])
             if last_vel_score < 30:
                 raise AssertionError(
                     f"TEST 8 velocity: last request score must be >= 30 "
-                    f"(w_velocity); got {last_vel_score}")
+                    f"(w_velocity); got {last_vel_score}"
+                )
             print(f"  TEST 8 velocity: PASS (last score={last_vel_score})")
 
             # TEST 9: allowlist — client 127.0.0.1 is in the trusted CIDR, so a
@@ -1881,12 +2006,16 @@ def main() -> int:
             miss_log = root / "server" / "logs" / "allowmiss.log"
             if not allow_log.exists() or not miss_log.exists():
                 raise AssertionError("allow.log / allowmiss.log not written")
-            alines = [ln.split() for ln in
-                      allow_log.read_text(encoding="utf-8").splitlines()
-                      if ln.strip()]
-            mlines = [ln.split() for ln in
-                      miss_log.read_text(encoding="utf-8").splitlines()
-                      if ln.strip()]
+            alines = [
+                ln.split()
+                for ln in allow_log.read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
+            mlines = [
+                ln.split()
+                for ln in miss_log.read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
             if not alines or not mlines:
                 raise AssertionError("allow/miss log empty")
             allow_score = int(alines[-1][1])
@@ -1894,38 +2023,45 @@ def main() -> int:
             if allow_score != 0:
                 raise AssertionError(
                     f"TEST 9 allowlist: matched client must short-circuit to 0; "
-                    f"got {allow_score}")
+                    f"got {allow_score}"
+                )
             if miss_score < 90:
                 raise AssertionError(
                     f"TEST 9 allowlist: non-matching CIDR must score honeypot "
-                    f">= 90; got {miss_score}")
-            print(f"  TEST 9 allowlist: PASS "
-                  f"(match={allow_score}, miss={miss_score})")
+                    f">= 90; got {miss_score}"
+                )
+            print(f"  TEST 9 allowlist: PASS (match={allow_score}, miss={miss_score})")
 
             # TEST 10: block enforcement. Bot UA forces VERDICT_BLOCK.
             #  - /block (enforce, default status) -> 403
             #  - /block-shadow (shadow) -> 200 (no enforcement)
             #  - /block-close (status 444) -> connection dropped (no response)
-            expect_status(args.port, "/block", 403,
-                          extra_headers={"User-Agent": BOT_UA})
-            expect_status(args.port, "/block-shadow", 200,
-                          extra_headers={"User-Agent": BOT_UA})
+            expect_status(
+                args.port, "/block", 403, extra_headers={"User-Agent": BOT_UA}
+            )
+            expect_status(
+                args.port, "/block-shadow", 200, extra_headers={"User-Agent": BOT_UA}
+            )
             # NOTE: no clean-UA pass assertion here — TEST 5 hammered the shared
             # 127.0.0.1 identity with 404s, so accumulated errrate can push even
             # a clean request >= block=1. Shadow proves the non-enforce path.
             # 444: nginx closes without sending a response. urllib raises
             # RemoteDisconnected (an OSError subclass) — that IS the pass.
             try:
-                close_status, _, _ = fetch(args.port, "/block-close",
-                                           extra_headers={"User-Agent": BOT_UA})
+                close_status, _, _ = fetch(
+                    args.port, "/block-close", extra_headers={"User-Agent": BOT_UA}
+                )
             except (OSError, http.client.RemoteDisconnected):
                 close_status = 0
             if close_status not in (0, 444):
                 raise AssertionError(
                     f"TEST 10 block-close: expected dropped connection "
-                    f"(status 0/444), got {close_status}")
-            print("  TEST 10 block-enforce: PASS "
-                  f"(block=403, shadow=200, close={close_status})")
+                    f"(status 0/444), got {close_status}"
+                )
+            print(
+                "  TEST 10 block-enforce: PASS "
+                f"(block=403, shadow=200, close={close_status})"
+            )
 
             # TEST 15: ASN signal. A request carrying X-Test-ASN: 16509 (in the
             # flagged list) must score >= w_asn (35); X-Test-ASN: 64500 (not in
@@ -1939,15 +2075,18 @@ def main() -> int:
             asn_log = root / "server" / "logs" / "asn.log"
             if not asn_log.exists():
                 raise AssertionError("asn.log not written")
-            aslines = [ln.split() for ln in
-                       asn_log.read_text(encoding="utf-8").splitlines()
-                       if ln.strip()]
+            aslines = [
+                ln.split()
+                for ln in asn_log.read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
             if len(aslines) < 3:
                 raise AssertionError(
-                    f"asn.log: expected >= 3 lines, got {len(aslines)}")
-            asn_hit   = int(aslines[0][1])   # AS16509 -> flagged
-            asn_miss  = int(aslines[1][1])   # AS64500 -> not flagged
-            asn_none  = int(aslines[2][1])   # no header -> empty -> off
+                    f"asn.log: expected >= 3 lines, got {len(aslines)}"
+                )
+            asn_hit = int(aslines[0][1])  # AS16509 -> flagged
+            asn_miss = int(aslines[1][1])  # AS64500 -> not flagged
+            asn_none = int(aslines[2][1])  # no header -> empty -> off
             # The shared 127.0.0.1 identity carries accumulated errrate from
             # earlier 404 tests, so assert the flagged DELTA (>= w_asn 35) over
             # the unflagged/no-header controls rather than an absolute score.
@@ -1955,13 +2094,16 @@ def main() -> int:
             if asn_miss != asn_none:
                 raise AssertionError(
                     f"TEST 15 asn: unflagged and missing ASN must score equally; "
-                    f"got miss={asn_miss} none={asn_none}")
+                    f"got miss={asn_miss} none={asn_none}"
+                )
             if asn_hit - asn_miss < 35:
                 raise AssertionError(
                     f"TEST 15 asn: flagged AS16509 must exceed unflagged control "
-                    f"by >= 35 (w_asn); got hit={asn_hit} miss={asn_miss}")
-            print(f"  TEST 15 asn: PASS "
-                  f"(hit={asn_hit}, miss={asn_miss}, none={asn_none})")
+                    f"by >= 35 (w_asn); got hit={asn_hit} miss={asn_miss}"
+                )
+            print(
+                f"  TEST 15 asn: PASS (hit={asn_hit}, miss={asn_miss}, none={asn_none})"
+            )
 
             # TEST 23: JA4-TLS signal. A request carrying X-Test-JA4 = the denied
             # fingerprint (lower-case; deny list is upper-case -> exercises the
@@ -1970,34 +2112,42 @@ def main() -> int:
             # velocity are zeroed in /ja4, so the score IS the JA4 term.
             denied_ja4 = "t13d1516h2_8daaf6152771_b186095e22b6"
             fetch(args.port, "/ja4", extra_headers={"X-Test-JA4": denied_ja4})
-            fetch(args.port, "/ja4", extra_headers={"X-Test-JA4": "t13d0000h1_deadbeefcafe_000000000000"})
+            fetch(
+                args.port,
+                "/ja4",
+                extra_headers={"X-Test-JA4": "t13d0000h1_deadbeefcafe_000000000000"},
+            )
             fetch(args.port, "/ja4")
             time.sleep(0.3)
 
             ja4_log = root / "server" / "logs" / "ja4.log"
             if not ja4_log.exists():
                 raise AssertionError("ja4.log not written")
-            jlines = [ln.split() for ln in
-                      ja4_log.read_text(encoding="utf-8").splitlines()
-                      if ln.strip()]
+            jlines = [
+                ln.split()
+                for ln in ja4_log.read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
             if len(jlines) < 3:
-                raise AssertionError(
-                    f"ja4.log: expected >= 3 lines, got {len(jlines)}")
-            ja4_hit  = int(jlines[0][1])   # denied fp -> flagged
-            ja4_miss = int(jlines[1][1])   # other fp  -> not flagged
-            ja4_none = int(jlines[2][1])   # no header -> empty -> off
+                raise AssertionError(f"ja4.log: expected >= 3 lines, got {len(jlines)}")
+            ja4_hit = int(jlines[0][1])  # denied fp -> flagged
+            ja4_miss = int(jlines[1][1])  # other fp  -> not flagged
+            ja4_none = int(jlines[2][1])  # no header -> empty -> off
             # Shared 127.0.0.1 identity carries accumulated errrate, so assert
             # the flagged DELTA (>= w_ja4 50); miss and none must be EQUAL.
             if ja4_miss != ja4_none:
                 raise AssertionError(
                     f"TEST 23 ja4: unflagged and missing JA4 must score equally; "
-                    f"got miss={ja4_miss} none={ja4_none}")
+                    f"got miss={ja4_miss} none={ja4_none}"
+                )
             if ja4_hit - ja4_miss < 50:
                 raise AssertionError(
                     f"TEST 23 ja4: denied JA4 must exceed control by >= 50 "
-                    f"(w_ja4); got hit={ja4_hit} miss={ja4_miss}")
-            print(f"  TEST 23 ja4: PASS "
-                  f"(hit={ja4_hit}, miss={ja4_miss}, none={ja4_none})")
+                    f"(w_ja4); got hit={ja4_hit} miss={ja4_miss}"
+                )
+            print(
+                f"  TEST 23 ja4: PASS (hit={ja4_hit}, miss={ja4_miss}, none={ja4_none})"
+            )
 
             # TEST 24: JA4T-TCP signal. Same shape as TEST 23 but the JA4T comes
             # from X-Test-JA4T (in prod: a PROXY-protocol custom TLV). Denied fp
@@ -2005,32 +2155,43 @@ def main() -> int:
             # >= w_ja4t (45); a different JA4T and no header must both score 0.
             denied_ja4t = "t13d1516h2_8daaf6152771_b186095e22b6"
             fetch(args.port, "/ja4t", extra_headers={"X-Test-JA4T": denied_ja4t})
-            fetch(args.port, "/ja4t", extra_headers={"X-Test-JA4T": "t13d0000h1_deadbeefcafe_000000000000"})
+            fetch(
+                args.port,
+                "/ja4t",
+                extra_headers={"X-Test-JA4T": "t13d0000h1_deadbeefcafe_000000000000"},
+            )
             fetch(args.port, "/ja4t")
             time.sleep(0.3)
 
             ja4t_log = root / "server" / "logs" / "ja4t.log"
             if not ja4t_log.exists():
                 raise AssertionError("ja4t.log not written")
-            jtlines = [ln.split() for ln in
-                       ja4t_log.read_text(encoding="utf-8").splitlines()
-                       if ln.strip()]
+            jtlines = [
+                ln.split()
+                for ln in ja4t_log.read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
             if len(jtlines) < 3:
                 raise AssertionError(
-                    f"ja4t.log: expected >= 3 lines, got {len(jtlines)}")
-            ja4t_hit  = int(jtlines[0][1])   # denied fp -> flagged
-            ja4t_miss = int(jtlines[1][1])   # other fp  -> not flagged
-            ja4t_none = int(jtlines[2][1])   # no header -> empty -> off
+                    f"ja4t.log: expected >= 3 lines, got {len(jtlines)}"
+                )
+            ja4t_hit = int(jtlines[0][1])  # denied fp -> flagged
+            ja4t_miss = int(jtlines[1][1])  # other fp  -> not flagged
+            ja4t_none = int(jtlines[2][1])  # no header -> empty -> off
             if ja4t_miss != ja4t_none:
                 raise AssertionError(
                     f"TEST 24 ja4t: unflagged and missing JA4T must score equally; "
-                    f"got miss={ja4t_miss} none={ja4t_none}")
+                    f"got miss={ja4t_miss} none={ja4t_none}"
+                )
             if ja4t_hit - ja4t_miss < 45:
                 raise AssertionError(
                     f"TEST 24 ja4t: denied JA4T must exceed control by >= 45 "
-                    f"(w_ja4t); got hit={ja4t_hit} miss={ja4t_miss}")
-            print(f"  TEST 24 ja4t: PASS "
-                  f"(hit={ja4t_hit}, miss={ja4t_miss}, none={ja4t_none})")
+                    f"(w_ja4t); got hit={ja4t_hit} miss={ja4t_miss}"
+                )
+            print(
+                f"  TEST 24 ja4t: PASS "
+                f"(hit={ja4t_hit}, miss={ja4t_miss}, none={ja4t_none})"
+            )
 
             # TEST 25: JA3-TLS signal. Same shape as TEST 23 but the JA3 MD5
             # comes from X-Test-JA3 (in prod: $ssl_fingerprint_ja3_hash, deny
@@ -2040,32 +2201,42 @@ def main() -> int:
             # zeroed in /ja3, so the score IS the JA3 term.
             denied_ja3 = "e7d705a3286e19ea42f587b344ee6865"
             fetch(args.port, "/ja3", extra_headers={"X-Test-JA3": denied_ja3})
-            fetch(args.port, "/ja3", extra_headers={"X-Test-JA3": "00000000000000000000000000000000"})
+            fetch(
+                args.port,
+                "/ja3",
+                extra_headers={"X-Test-JA3": "00000000000000000000000000000000"},
+            )
             fetch(args.port, "/ja3")
             time.sleep(0.3)
 
             ja3_log = root / "server" / "logs" / "ja3.log"
             if not ja3_log.exists():
                 raise AssertionError("ja3.log not written")
-            j3lines = [ln.split() for ln in
-                       ja3_log.read_text(encoding="utf-8").splitlines()
-                       if ln.strip()]
+            j3lines = [
+                ln.split()
+                for ln in ja3_log.read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
             if len(j3lines) < 3:
                 raise AssertionError(
-                    f"ja3.log: expected >= 3 lines, got {len(j3lines)}")
-            ja3_hit  = int(j3lines[0][1])   # denied fp -> flagged
-            ja3_miss = int(j3lines[1][1])   # other fp  -> not flagged
-            ja3_none = int(j3lines[2][1])   # no header -> empty -> off
+                    f"ja3.log: expected >= 3 lines, got {len(j3lines)}"
+                )
+            ja3_hit = int(j3lines[0][1])  # denied fp -> flagged
+            ja3_miss = int(j3lines[1][1])  # other fp  -> not flagged
+            ja3_none = int(j3lines[2][1])  # no header -> empty -> off
             if ja3_miss != ja3_none:
                 raise AssertionError(
                     f"TEST 25 ja3: unflagged and missing JA3 must score equally; "
-                    f"got miss={ja3_miss} none={ja3_none}")
+                    f"got miss={ja3_miss} none={ja3_none}"
+                )
             if ja3_hit - ja3_miss < 80:
                 raise AssertionError(
                     f"TEST 25 ja3: denied JA3 must exceed control by >= 80 "
-                    f"(w_ja3); got hit={ja3_hit} miss={ja3_miss}")
-            print(f"  TEST 25 ja3: PASS "
-                  f"(hit={ja3_hit}, miss={ja3_miss}, none={ja3_none})")
+                    f"(w_ja3); got hit={ja3_hit} miss={ja3_miss}"
+                )
+            print(
+                f"  TEST 25 ja3: PASS (hit={ja3_hit}, miss={ja3_miss}, none={ja3_none})"
+            )
 
             # TEST 26: C2-IP signal. The client IP (127.0.0.1) is matched against
             # a static radix deny tree. /c2ip denies 127.0.0.1/32 (flag); /c2ip-
@@ -2079,20 +2250,23 @@ def main() -> int:
             c2ip_log = root / "server" / "logs" / "c2ip.log"
             if not c2ip_log.exists():
                 raise AssertionError("c2ip.log not written")
-            c2lines = [ln.split() for ln in
-                       c2ip_log.read_text(encoding="utf-8").splitlines()
-                       if ln.strip()]
+            c2lines = [
+                ln.split()
+                for ln in c2ip_log.read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
             if len(c2lines) < 2:
                 raise AssertionError(
-                    f"c2ip.log: expected >= 2 lines, got {len(c2lines)}")
-            c2ip_hit  = int(c2lines[0][1])   # 127.0.0.1 in deny tree -> flagged
-            c2ip_miss = int(c2lines[1][1])   # 127.0.0.1 not in deny tree -> 0
+                    f"c2ip.log: expected >= 2 lines, got {len(c2lines)}"
+                )
+            c2ip_hit = int(c2lines[0][1])  # 127.0.0.1 in deny tree -> flagged
+            c2ip_miss = int(c2lines[1][1])  # 127.0.0.1 not in deny tree -> 0
             if c2ip_hit - c2ip_miss < 80:
                 raise AssertionError(
                     f"TEST 26 c2ip: flagged client IP must exceed control by >= 80 "
-                    f"(w_c2ip); got hit={c2ip_hit} miss={c2ip_miss}")
-            print(f"  TEST 26 c2ip: PASS "
-                  f"(hit={c2ip_hit}, miss={c2ip_miss})")
+                    f"(w_c2ip); got hit={c2ip_hit} miss={c2ip_miss}"
+                )
+            print(f"  TEST 26 c2ip: PASS (hit={c2ip_hit}, miss={c2ip_miss})")
 
             # TEST 16: coherence signal. A browser-claiming UA with a bare
             # request (no Accept / Accept-Language / gzip) is incoherent and must
@@ -2100,15 +2274,16 @@ def main() -> int:
             # non-browser UA makes no claim and must score equal to the coherent
             # control. Raw sockets are required: urllib injects an Accept-Encoding
             # header we cannot suppress, which would clear the incoherent case.
-            chrome_ua = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                         "AppleWebKit/537.36 (KHTML, like Gecko) "
-                         "Chrome/120.0.0.0 Safari/537.36")
+            chrome_ua = (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) "
+                "Chrome/120.0.0.0 Safari/537.36"
+            )
 
             def _raw_get(path: str, headers: list[str]) -> None:
                 s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
                 s.connect(("127.0.0.1", args.port))
-                lines = [f"GET {path} HTTP/1.1",
-                         f"Host: 127.0.0.1:{args.port}"]
+                lines = [f"GET {path} HTTP/1.1", f"Host: 127.0.0.1:{args.port}"]
                 lines.extend(headers)
                 lines.append("Connection: close")
                 s.sendall(("\r\n".join(lines) + "\r\n\r\n").encode())
@@ -2118,12 +2293,15 @@ def main() -> int:
             # (hit) browser UA, NO Accept/Accept-Language/Accept-Encoding.
             _raw_get("/coherence", [f"User-Agent: {chrome_ua}"])
             # (miss) browser UA, full browser request shape -> coherent.
-            _raw_get("/coherence", [
-                f"User-Agent: {chrome_ua}",
-                "Accept: text/html,application/xhtml+xml",
-                "Accept-Language: en-US,en;q=0.9",
-                "Accept-Encoding: gzip, deflate, br",
-            ])
+            _raw_get(
+                "/coherence",
+                [
+                    f"User-Agent: {chrome_ua}",
+                    "Accept: text/html,application/xhtml+xml",
+                    "Accept-Language: en-US,en;q=0.9",
+                    "Accept-Encoding: gzip, deflate, br",
+                ],
+            )
             # (none) non-browser UA -> makes no coherence claim.
             _raw_get("/coherence", ["User-Agent: sentinel-ci/1.0"])
             time.sleep(0.3)
@@ -2131,63 +2309,78 @@ def main() -> int:
             coh_log = root / "server" / "logs" / "coherence.log"
             if not coh_log.exists():
                 raise AssertionError("coherence.log not written")
-            cohlines = [ln.split() for ln in
-                        coh_log.read_text(encoding="utf-8").splitlines()
-                        if ln.strip()]
+            cohlines = [
+                ln.split()
+                for ln in coh_log.read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
             if len(cohlines) < 3:
                 raise AssertionError(
-                    f"coherence.log: expected >= 3 lines, got {len(cohlines)}")
-            coh_hit  = int(cohlines[0][1])   # incoherent browser-claim
-            coh_miss = int(cohlines[1][1])   # coherent browser
-            coh_none = int(cohlines[2][1])   # non-browser UA
+                    f"coherence.log: expected >= 3 lines, got {len(cohlines)}"
+                )
+            coh_hit = int(cohlines[0][1])  # incoherent browser-claim
+            coh_miss = int(cohlines[1][1])  # coherent browser
+            coh_none = int(cohlines[2][1])  # non-browser UA
             # Shared 127.0.0.1 identity carries accumulated errrate; assert the
             # incoherent DELTA over the coherent control, and that the coherent
             # browser and the non-browser UA score equally (neither adds w_coh).
             if coh_miss != coh_none:
                 raise AssertionError(
                     f"TEST 16 coherence: coherent browser and non-browser UA "
-                    f"must score equally; got miss={coh_miss} none={coh_none}")
+                    f"must score equally; got miss={coh_miss} none={coh_none}"
+                )
             if coh_hit - coh_miss < 40:
                 raise AssertionError(
                     f"TEST 16 coherence: incoherent browser-claim must exceed "
                     f"the coherent control by >= 40 (w_coherence); "
-                    f"got hit={coh_hit} miss={coh_miss}")
-            print(f"  TEST 16 coherence: PASS "
-                  f"(hit={coh_hit}, miss={coh_miss}, none={coh_none})")
+                    f"got hit={coh_hit} miss={coh_miss}"
+                )
+            print(
+                f"  TEST 16 coherence: PASS "
+                f"(hit={coh_hit}, miss={coh_miss}, none={coh_none})"
+            )
 
             # TEST 17: FCrDNS fail-open. Zone bound but no resolver configured.
             # A Googlebot UA (known_good_ua) must yield $sentinel_fcrdns=pending
             # and a short-circuited score of 0 (no resolver -> async skipped ->
             # legacy known_good_ua behavior), serving 200 without any DNS.
             fc_status, fc_headers, _ = fetch(
-                args.port, "/fcrdns",
-                extra_headers={"User-Agent":
-                    "Mozilla/5.0 (compatible; Googlebot/2.1; "
-                    "+http://www.google.com/bot.html)"})
+                args.port,
+                "/fcrdns",
+                extra_headers={
+                    "User-Agent": "Mozilla/5.0 (compatible; Googlebot/2.1; "
+                    "+http://www.google.com/bot.html)"
+                },
+            )
             if fc_status != 200:
-                raise AssertionError(
-                    f"TEST 17 fcrdns: expected 200, got {fc_status}")
+                raise AssertionError(f"TEST 17 fcrdns: expected 200, got {fc_status}")
             fc_verdict = fc_headers.get("x-fcrdns", "")
             if fc_verdict != "pending":
                 raise AssertionError(
                     f"TEST 17 fcrdns: expected verdict 'pending' (no resolver), "
-                    f"got '{fc_verdict}'")
+                    f"got '{fc_verdict}'"
+                )
             time.sleep(0.2)
             fc_log = root / "server" / "logs" / "fcrdns.log"
             if not fc_log.exists():
                 raise AssertionError("fcrdns.log not written")
-            fclines = [ln.split() for ln in
-                       fc_log.read_text(encoding="utf-8").splitlines()
-                       if ln.strip()]
+            fclines = [
+                ln.split()
+                for ln in fc_log.read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
             if not fclines:
                 raise AssertionError("fcrdns.log empty")
             fc_score = int(fclines[-1][1])
             if fc_score != 0:
                 raise AssertionError(
                     f"TEST 17 fcrdns: known_good_ua must short-circuit to 0 "
-                    f"while pending; got score={fc_score}")
-            print("  TEST 17 fcrdns: PASS "
-                  "(verdict=pending, score=0, fail-open no-resolver)")
+                    f"while pending; got score={fc_score}"
+                )
+            print(
+                "  TEST 17 fcrdns: PASS "
+                "(verdict=pending, score=0, fail-open no-resolver)"
+            )
 
             # TEST 13: per-route policy — same bot UA, opposite verdicts in two
             # sibling locations (strict blocks, lax allows).
@@ -2208,8 +2401,14 @@ def main() -> int:
     # -----------------------------------------------------------------------
     with tempfile.TemporaryDirectory(prefix="sentinel-ci-p2-") as tmp2:
         root2 = pathlib.Path(tmp2)
-        nginx2 = Nginx(binary, module, root2 / "server", args.port + 1,
-                       args.runner, args.single_process)
+        nginx2 = Nginx(
+            binary,
+            module,
+            root2 / "server",
+            args.port + 1,
+            args.runner,
+            args.single_process,
+        )
         nginx2.write_config(tarpit_max_conns=4)
         nginx2.config_test()
 
@@ -2235,8 +2434,7 @@ def main() -> int:
             test_tarpit_lifetime_timeout(args.port + 1)
 
             # T2.1 - conn-cap enforced under flood (cap=4, flood=20).
-            test_tarpit_cap_flood(args.port + 1, root2 / "server",
-                                  cap=4, flood=20)
+            test_tarpit_cap_flood(args.port + 1, root2 / "server", cap=4, flood=20)
 
             # TEST 11 - TTL soft-ban (clean shm: not polluted by TEST 5).
             test_softban_ttl(args.port + 1)
@@ -2276,10 +2474,16 @@ def main() -> int:
         # Pre-create an empty-but-valid feed so config-test + startup succeed.
         write_feed(feed, build_feed([]))
 
-        nginx3 = Nginx(binary, module, root3 / "server", args.port + 2,
-                       args.runner, args.single_process)
+        nginx3 = Nginx(
+            binary,
+            module,
+            root3 / "server",
+            args.port + 2,
+            args.runner,
+            args.single_process,
+        )
         nginx3.cs_feed = str(feed)
-        nginx3.cs_max_bytes = "8192"   # small cap to exercise oversize reject
+        nginx3.cs_max_bytes = "8192"  # small cap to exercise oversize reject
         nginx3.write_config()
         nginx3.config_test()
 
@@ -2312,7 +2516,8 @@ def main() -> int:
             v = cs_verdict(srv3)
             if s < 100:
                 raise AssertionError(
-                    f"T3.1: ban should add weight_crowdsec(100), got score={s}")
+                    f"T3.1: ban should add weight_crowdsec(100), got score={s}"
+                )
             if v != "block":
                 raise AssertionError(f"T3.1: ban -> block verdict, got {v!r}")
             print(f"  T3.1 feed-update-reflected: PASS (score={s} verdict={v})")
@@ -2325,7 +2530,8 @@ def main() -> int:
             s = cs_score(srv3)
             if s != 0:
                 raise AssertionError(
-                    f"T3.1b: after deletion, score should be 0, got {s}")
+                    f"T3.1b: after deletion, score should be 0, got {s}"
+                )
             print("  T3.1b deletion-honored: PASS")
 
             # T3.8 action tiering: captcha -> challenge band (not block).
@@ -2362,27 +2568,29 @@ def main() -> int:
             time.sleep(0.3)
             s_exp = cs_score(srv3)
             if s_exp != 0:
-                raise AssertionError(
-                    f"T3.2: expected 0 after expiry, got {s_exp}")
+                raise AssertionError(f"T3.2: expected 0 after expiry, got {s_exp}")
             print("  T3.2 expiry-honored: PASS")
 
             # T3.4 malformed feed -> fail-open + keep last-good table.
             # First establish a known-good ban...
             write_feed(feed, build_feed([("127.0.0.1", "ban", far)]))
             reload_wait(2.5)
-            fetch(port3, "/cs"); time.sleep(0.3)
+            fetch(port3, "/cs")
+            time.sleep(0.3)
             if cs_score(srv3) < 100:
                 raise AssertionError("T3.4 setup: ban not active")
             # ...then write a feed with a corrupt CRC (must be rejected).
-            write_feed(feed, build_feed([("8.8.8.8", "ban", far)],
-                                        corrupt_crc=True))
+            write_feed(feed, build_feed([("8.8.8.8", "ban", far)], corrupt_crc=True))
             reload_wait(2.5)
-            fetch(port3, "/cs"); time.sleep(0.3)
+            fetch(port3, "/cs")
+            time.sleep(0.3)
             if cs_score(srv3) < 100:
                 raise AssertionError(
-                    "T3.4: bad-CRC feed was applied (last-good not preserved)")
-            warns = count_log_matches(srv3 / "logs" / "error.log",
-                                      r"crowdsec feed.*(CRC|mismatch|trailer)")
+                    "T3.4: bad-CRC feed was applied (last-good not preserved)"
+                )
+            warns = count_log_matches(
+                srv3 / "logs" / "error.log", r"crowdsec feed.*(CRC|mismatch|trailer)"
+            )
             if warns == 0:
                 raise AssertionError("T3.4: expected a WARN for bad-CRC feed")
             print("  T3.4 malformed-fail-open: PASS")
@@ -2392,32 +2600,42 @@ def main() -> int:
             # Inject one garbage line into the body, fix count + CRC by rebuilding
             # manually so the trailer matches (1 valid + 1 malformed).
             far2 = far
-            body = (f"# generated test count=1\n"
-                    f"garbage nonsense line here\n"
-                    f"127.0.0.1 ban {far2}\n")
+            body = (
+                f"# generated test count=1\n"
+                f"garbage nonsense line here\n"
+                f"127.0.0.1 ban {far2}\n"
+            )
             crc = zlib.crc32(body.encode("ascii")) & 0xFFFFFFFF
-            content = ("# sentinel-crowdsec-feed v1\n" + body
-                       + f"%%EOF 1 {crc:08x}\n")
+            content = "# sentinel-crowdsec-feed v1\n" + body + f"%%EOF 1 {crc:08x}\n"
             write_feed(feed, content)
             reload_wait(2.5)
-            fetch(port3, "/cs"); time.sleep(0.3)
+            fetch(port3, "/cs")
+            time.sleep(0.3)
             if cs_score(srv3) < 100:
                 raise AssertionError(
-                    "T3.4b: valid line not loaded alongside one malformed line")
+                    "T3.4b: valid line not loaded alongside one malformed line"
+                )
             print("  T3.4b malformed-under-threshold: PASS")
 
             # T3.6 truncation: torn body (count/CRC mismatch) -> rejected.
             write_feed(feed, build_feed([("127.0.0.1", "ban", far)]))  # last-good
             reload_wait(2.5)
-            fetch(port3, "/cs"); time.sleep(0.3)
-            write_feed(feed, build_feed([("1.2.3.4", "ban", far),
-                                         ("5.6.7.8", "ban", far)],
-                                        truncate_body=True))
+            fetch(port3, "/cs")
+            time.sleep(0.3)
+            write_feed(
+                feed,
+                build_feed(
+                    [("1.2.3.4", "ban", far), ("5.6.7.8", "ban", far)],
+                    truncate_body=True,
+                ),
+            )
             reload_wait(2.5)
-            fetch(port3, "/cs"); time.sleep(0.3)
+            fetch(port3, "/cs")
+            time.sleep(0.3)
             if cs_score(srv3) < 100:
                 raise AssertionError(
-                    "T3.6: truncated feed applied (last-good not kept)")
+                    "T3.6: truncated feed applied (last-good not kept)"
+                )
             print("  T3.6 truncation-rejected: PASS")
 
             # T3.7 oversized feed -> rejected fail-open, no stall, no OOM.
@@ -2426,28 +2644,31 @@ def main() -> int:
             # the loader must reject it on size BEFORE parsing and keep last-good.
             write_feed(feed, build_feed([("127.0.0.1", "ban", far)]))  # last-good
             reload_wait(2.5)
-            fetch(port3, "/cs"); time.sleep(0.3)
+            fetch(port3, "/cs")
+            time.sleep(0.3)
             if cs_score(srv3) < 100:
                 raise AssertionError("T3.7 setup: ban not active")
             big = [("127.0.0.1", "ban", far)]
             # ~600 lines * ~20 bytes >> 8192-byte cap.
-            big += [(f"10.0.{i // 256}.{i % 256}", "ban", far)
-                    for i in range(600)]
+            big += [(f"10.0.{i // 256}.{i % 256}", "ban", far) for i in range(600)]
             oversize = build_feed(big)
             assert len(oversize) > 8192, "oversize feed not actually oversize"
             t0 = time.monotonic()
             write_feed(feed, oversize)
             reload_wait(2.5)
-            status, _, _ = fetch(port3, "/cs"); time.sleep(0.3)
+            status, _, _ = fetch(port3, "/cs")
+            time.sleep(0.3)
             if time.monotonic() - t0 > 10.0:
                 raise AssertionError("T3.7: oversized feed appears to have stalled")
             if status != 200:
                 raise AssertionError(f"T3.7: oversize broke serving ({status})")
             if cs_score(srv3) < 100:
                 raise AssertionError(
-                    "T3.7: oversized feed was applied (last-good not kept)")
-            over_warns = count_log_matches(srv3 / "logs" / "error.log",
-                                           r"crowdsec feed.*oversized")
+                    "T3.7: oversized feed was applied (last-good not kept)"
+                )
+            over_warns = count_log_matches(
+                srv3 / "logs" / "error.log", r"crowdsec feed.*oversized"
+            )
             if over_warns == 0:
                 raise AssertionError("T3.7: expected an oversized WARN")
             print("  T3.7 oversized-reject: PASS")
@@ -2456,7 +2677,8 @@ def main() -> int:
             # existing entries kept (not wiped), request path still serves.
             write_feed(feed, build_feed([("127.0.0.1", "ban", far)]))
             reload_wait(2.5)
-            fetch(port3, "/cs"); time.sleep(0.3)
+            fetch(port3, "/cs")
+            time.sleep(0.3)
             if cs_score(srv3) < 100:
                 raise AssertionError("T3.5 setup: ban not active")
             old = time.time() - 120  # 2 min old > stale_after 30s
@@ -2469,9 +2691,11 @@ def main() -> int:
             # entry should still be present (not wiped by stale).
             if cs_score(srv3) < 100:
                 raise AssertionError(
-                    "T3.5: stale feed wiped the table (should keep entries)")
-            stale_warns = count_log_matches(srv3 / "logs" / "error.log",
-                                            r"crowdsec feed.*stale")
+                    "T3.5: stale feed wiped the table (should keep entries)"
+                )
+            stale_warns = count_log_matches(
+                srv3 / "logs" / "error.log", r"crowdsec feed.*stale"
+            )
             if stale_warns == 0:
                 raise AssertionError("T3.5: expected a stale WARN")
             print("  T3.5 stale-feed-handling: PASS")
@@ -2503,19 +2727,43 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="sentinel-ci-p4-") as tmp4:
         root4 = pathlib.Path(tmp4)
         redis_port = args.port + 100
-        redis_proc = _track(subprocess.Popen(
-            [redis_bin, "--port", str(redis_port), "--save", "",
-             "--appendonly", "no", "--bind", "127.0.0.1",
-             "--dir", str(root4)],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+        redis_proc = _track(
+            subprocess.Popen(
+                [
+                    redis_bin,
+                    "--port",
+                    str(redis_port),
+                    "--save",
+                    "",
+                    "--appendonly",
+                    "no",
+                    "--bind",
+                    "127.0.0.1",
+                    "--dir",
+                    str(root4),
+                ],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        )
 
         def rcli(*cmd: str) -> str:
-            out = subprocess.run([redis_cli, "-p", str(redis_port), *cmd],
-                                 capture_output=True, text=True, timeout=5)
+            out = subprocess.run(
+                [redis_cli, "-p", str(redis_port), *cmd],
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
             return out.stdout.strip()
 
-        nginx4 = Nginx(binary, module, root4 / "server", args.port + 3,
-                       args.runner, args.single_process)
+        nginx4 = Nginx(
+            binary,
+            module,
+            root4 / "server",
+            args.port + 3,
+            args.runner,
+            args.single_process,
+        )
         nginx4.redis_host = "127.0.0.1"
         nginx4.redis_port = redis_port
         port4 = args.port + 3
@@ -2527,14 +2775,16 @@ def main() -> int:
             nginx4.write_config()
             nginx4.config_test()
             nginx4.start()
-            time.sleep(2.5)   # let the worker connect to redis + first tick
+            time.sleep(2.5)  # let the worker connect to redis + first tick
 
             # --- PUSH: enforce-mode local block publishes the ban. ---
-            st, _hdr, _ = fetch(port4, "/redis-block",
-                               extra_headers={"User-Agent": "sqlmap/1.0"})
+            st, _hdr, _ = fetch(
+                port4, "/redis-block", extra_headers={"User-Agent": "sqlmap/1.0"}
+            )
             if st != 403:
                 raise AssertionError(
-                    f"TEST 20 push: bot UA expected 403 block, got {st}")
+                    f"TEST 20 push: bot UA expected 403 block, got {st}"
+                )
             # Allow the flush tick (interval=1s) to drain the push ring.
             deadline = time.monotonic() + 8.0
             pushed = ""
@@ -2545,7 +2795,8 @@ def main() -> int:
                 time.sleep(0.5)
             if not pushed or "ban" not in pushed:
                 raise AssertionError(
-                    f"TEST 20 push: ban not published to Redis (got {pushed!r})")
+                    f"TEST 20 push: ban not published to Redis (got {pushed!r})"
+                )
             print(f"  TEST 20 push: PASS (403 -> redis key {pushed!r})")
 
             # --- PULL: the published key flows back into the crowdsec zone; a
@@ -2553,8 +2804,9 @@ def main() -> int:
             deadline = time.monotonic() + 8.0
             pulled_block = False
             while time.monotonic() < deadline:
-                st, _, _ = fetch(port4, "/redis-pull",
-                                 extra_headers={"User-Agent": "Mozilla/5.0"})
+                st, _, _ = fetch(
+                    port4, "/redis-pull", extra_headers={"User-Agent": "Mozilla/5.0"}
+                )
                 if st == 403:
                     pulled_block = True
                     break
@@ -2562,7 +2814,8 @@ def main() -> int:
             if not pulled_block:
                 raise AssertionError(
                     "TEST 20 pull: clean request was not blocked by the pulled "
-                    f"ban (last status {st})")
+                    f"ban (last status {st})"
+                )
             print("  TEST 20 pull: PASS (clean req blocked by peer ban)")
 
             nginx4.stop()

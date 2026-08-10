@@ -19,7 +19,6 @@ import pathlib
 import re
 import sys
 
-
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "src" / "sentinel_scan.c"
 OUTPUT = ROOT / "ci" / "fuzz" / "fuzz.dict"
@@ -40,7 +39,7 @@ def render() -> str:
         "",
     ]
     for index, token in enumerate(tokens):
-        escaped = token.encode("unicode_escape").decode("ascii").replace('"', r'\"')
+        escaped = token.encode("unicode_escape").decode("ascii").replace('"', r"\"")
         lines.append(f'token_{index:03d}="{escaped}"')
     return "\n".join(lines) + "\n"
 

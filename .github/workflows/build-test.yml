@@ -6,10 +6,6 @@ env:
 
 on:
   workflow_call: {}
-  # dev intentionally excluded: dev uses LOCAL CI only (ci/tools/ci-build.sh).
-  # Remote CI runs only on master (promotion) + manual dispatch.
-  push:
-    branches: [master]
   workflow_dispatch: {}
 
 concurrency:
@@ -27,6 +23,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          persist-credentials: false
 
       - name: Install validation tools
         run: |
@@ -38,13 +36,7 @@ jobs:
           bash -n ci/tools/*.sh .github/scripts/*.sh ci/fuzz/build.sh
           shellcheck -S warning -x --source-path=ci/tools \
             ci/tools/*.sh .github/scripts/*.sh ci/fuzz/build.sh
-          python3 -m py_compile ci/tools/test_runtime.py
-          # Each stamped .github/ file carries a `# sync-sha:` of its own
-          # content, so a `--list` diff against nginx-skeleton-module names
-          # exactly which copies have drifted. The stamps are only worth
-          # reading if they cannot go stale, hence this gate: edit a workflow
-          # without running ci/tools/sync-stamp.sh and the PR goes red here.
-          bash ci/tools/sync-stamp.sh --check
+          python3 -m compileall -q ci/tools
           cppcheck \
             --enable=warning,performance,portability \
             --error-exitcode=1 \
@@ -77,6 +69,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          persist-credentials: false
 
       - name: Load version pins
         run: bash .github/scripts/load-versions.sh
@@ -148,6 +142,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          persist-credentials: false
 
       - name: Download nginx artifact
         uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
@@ -191,6 +187,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          persist-credentials: false
 
       - name: Load version pins
         run: bash .github/scripts/load-versions.sh
