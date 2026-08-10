@@ -910,14 +910,14 @@ sentinel_redis_scan_loc(ngx_http_location_tree_node_t *node)
     }
 
     if (node->exact) {
-        clcf = node->exact;
+        clcf = SENTINEL_TREE_LOC_CONF(node->exact);
         lcf  = clcf->loc_conf[ngx_http_sentinel_module.ctx_index];
         if (lcf != NULL && lcf->redis_host.len > 0 && lcf->cs_zone != NULL) {
             return lcf;
         }
     }
     if (node->inclusive) {
-        clcf = node->inclusive;
+        clcf = SENTINEL_TREE_LOC_CONF(node->inclusive);
         lcf  = clcf->loc_conf[ngx_http_sentinel_module.ctx_index];
         if (lcf != NULL && lcf->redis_host.len > 0 && lcf->cs_zone != NULL) {
             return lcf;
