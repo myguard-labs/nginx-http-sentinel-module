@@ -29,6 +29,8 @@ main(void)
 {
     /* Mutation: lower the minimum from 5 to 4; the four-byte case goes red. */
     check(sentinel_scan_botua(NULL, 0) == SENTINEL_UA_BOT, "NULL is suspicious");
+    check(sentinel_scan_botua(NULL, 16) == SENTINEL_UA_BOT,
+          "NULL with nonzero length is suspicious");
     check(scan("") == SENTINEL_UA_BOT, "empty is suspicious");
     check(scan("abcd") == SENTINEL_UA_BOT, "four bytes is suspicious");
     check(scan("abcde") == SENTINEL_UA_NEUTRAL, "five clean bytes are neutral");
@@ -53,6 +55,8 @@ main(void)
 
     check(scan("SQLMAP") == SENTINEL_UA_NEUTRAL, "matching remains case-sensitive");
     check(scan("Googlebo") == SENTINEL_UA_NEUTRAL, "truncated good token is neutral");
+    check(scan("Googleboz") == SENTINEL_UA_NEUTRAL,
+          "same-prefix good token mismatch is neutral");
     check(scan("ordinary-browser") == SENTINEL_UA_NEUTRAL, "clean UA is neutral");
 
 

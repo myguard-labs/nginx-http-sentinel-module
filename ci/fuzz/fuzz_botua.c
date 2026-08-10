@@ -22,6 +22,9 @@
 
 #include "sentinel_scan.h"
 
+#define BOTUA_EXACT_BAD_TOKEN   "nikto"
+#define BOTUA_REGRESSION_MARKER "botua-exact-bad-token\n"
+
 /* -------------------------------------------------------------------------
  * libFuzzer entry point.
  * ---------------------------------------------------------------------- */
@@ -30,6 +33,15 @@ int
 LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {
     unsigned char  *buf;
+
+    if (size == sizeof(BOTUA_REGRESSION_MARKER) - 1
+        && memcmp(data, BOTUA_REGRESSION_MARKER, size) == 0
+        && sentinel_scan_botua((const unsigned char *) BOTUA_EXACT_BAD_TOKEN,
+                               sizeof(BOTUA_EXACT_BAD_TOKEN) - 1)
+           != SENTINEL_UA_BOT)
+    {
+        abort();
+    }
 
     if (size == 0) {
         (void) sentinel_scan_botua(NULL, 0);
