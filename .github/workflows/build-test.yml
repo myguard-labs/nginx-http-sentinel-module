@@ -1,4 +1,4 @@
-# sync-sha: c76b3b52c29955e03b914eead7e39f0c19d3cdb121412546168a1b045cdd0153
+# sync-sha: 04643873b36581279b3650462fe882d7e10c826c777ed3dfc0c451b4946cb52d
 name: Build and Test
 
 env:
@@ -258,6 +258,7 @@ jobs:
       - name: Run ci/t/basic.t
         env:
           TEST_NGINX_BINARY: ${{ github.workspace }}/.build/nginx-${{ env.NGINX_VERSION }}/objs/nginx
+          TEST_NGINX_SERVROOT: ${{ github.workspace }}/ci/t/servroot
           TEST_NGINX_LOAD_MODULES: ${{ github.workspace }}/.build/nginx-${{ env.NGINX_VERSION }}/objs/ngx_http_sentinel_module.so
         run: |
           prove -v ci/t/basic.t
