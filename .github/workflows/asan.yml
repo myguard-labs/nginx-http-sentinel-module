@@ -1,0 +1,101 @@
+# sync-sha: 058b1b483421c200fd79e2ce756a3d72c4ba52d0f513e839229e654f222d996b
+name: A/UBSan
+
+# Dedicated ASan+UBSan soak, PATH-GATED: only runs when a PR/push touches code
+# that could carry a memory/UB bug (the C source, the build/soak harness, or
+# this workflow). A docs/memory/other-workflow PR skips it entirely instead of
+# paying the sanitizer build+soak for zero possible signal.
+#
+# The asan build is a STATIC --add-module binary (the module is linked into the
+# nginx binary, there is no separate .so), so the sanitizer runtime is present
+# on every code path. soak.sh detects the static build and omits load_module.
+#
+# Why this exists alongside the Valgrind job: ASan is fast enough to run a real
+# request storm on every PR and catches heap overflow / UAF outside nginx's
+# pool blocks; Valgrind (20x slower, LITE at PR time) still catches the
+# uninitialised reads and intra-pool UAF that ASan cannot see. They are
+# complementary, not redundant.
+#
+# Action pins (keep in sync with build-test.yml / valgrind.yml headers):
+# actions/checkout@v5 -> 93cb6efe18208431cddfb8368fd83d5badbf9bfd
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+on:
+  # Triggered by ci.yml, which lanes the PR suite so peak runner use stays
+  # bounded. No push/pull_request trigger here on purpose: two entry points
+  # would run this twice per PR and defeat the laning.
+  workflow_call: {}
+
+concurrency:
+  group: asan-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  asan-soak:
+    name: ASan/UBSan soak (60s)
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","builder02","lxc"]') }}
+    timeout-minutes: 45
+    env:
+      TEST_BASE_PORT: "19600"
+    steps:
+      - name: Checkout module
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          persist-credentials: false
+
+      - name: Load version pins
+        run: bash .github/scripts/load-versions.sh
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential curl libpcre2-dev libssl-dev zlib1g-dev \
+            libhiredis-dev redis-server redis-tools
+
+      - name: Restore build caches
+        uses: ./.github/actions/build-cache
+        with:
+          mode: asan
+          nginx-version: ${{ env.NGINX_VERSION }}
+
+      - name: Build ASan/UBSan nginx + module (static --add-module)
+        run: bash ci/tools/ci-build.sh nginx "$NGINX_VERSION" asan
+
+      - name: Sweep stale test listeners
+        run: |
+          command -v fuser >/dev/null || sudo apt-get install -y psmisc
+          for p in $(seq 18870 18999); do
+            fuser -k -TERM "${p}/tcp" 2>/dev/null || true
+          done
+          sleep 1
+
+      - name: Verify sanitizer port band is free
+        run: bash ci/tools/max-port.sh "$TEST_BASE_PORT" 128
+
+      - name: Run live runtime suite under ASan and UBSan
+        env:
+          ASAN_OPTIONS: detect_leaks=0:halt_on_error=1:abort_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: |
+          python3 ci/tools/test_runtime.py \
+            --single-process \
+            --port "$TEST_BASE_PORT" \
+            --nginx-binary "$GITHUB_WORKSPACE/.build/nginx-${NGINX_VERSION}/objs/nginx"
+
+      # soak.sh asserts it saw >=1 block AND >=1 pass, so a green result proves
+      # the module actually ran under the sanitizer -- not merely that nothing
+      # crashed. halt_on_error aborts the process on the first ASan/UBSan report
+      # so the soak fails loudly instead of logging and continuing.
+      - name: ASan/UBSan soak (60s @ 4 conc)
+        env:
+          ASAN_OPTIONS: detect_leaks=0:halt_on_error=1:abort_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: |
+          bash ci/tools/soak.sh \
+            "$GITHUB_WORKSPACE/.build/nginx-${NGINX_VERSION}/objs/nginx" 60 4

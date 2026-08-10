@@ -32,7 +32,7 @@ set -euo pipefail
 NGINX="${1:?usage: soak.sh <nginx-binary> [duration] [concurrency]}"
 DURATION="${2:-120}"
 CONC="${3:-8}"
-PORT=18252
+PORT="${TEST_BASE_PORT:-18252}"
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT

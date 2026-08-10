@@ -3,10 +3,22 @@
 set -euo pipefail
 
 FLAVOR="${1:-nginx}"
-VERSION="${2:-1.31.1}"
 MODE="${3:-debug}"
 ROOT="${BUILD_ROOT:-$PWD/.build}"
 MODULE_DIR="$PWD"
+
+# Validate and load the single source of truth for release versions and source
+# archive digests before selecting a default version.
+# shellcheck source=ci/tools/versions-env.sh
+. "$MODULE_DIR/ci/tools/versions-env.sh"
+load_versions_env "$MODULE_DIR/.github/versions.env"
+
+case "$FLAVOR" in
+    nginx) DEFAULT_VERSION="$NGINX_VERSION" ;;
+    angie) DEFAULT_VERSION="$ANGIE_VERSION" ;;
+    *) DEFAULT_VERSION="" ;;
+esac
+VERSION="${2:-$DEFAULT_VERSION}"
 
 case "$FLAVOR" in
     nginx)
@@ -25,9 +37,23 @@ case "$FLAVOR" in
         ;;
 esac
 
+EXPECTED_SHA256=""
+case "$FLAVOR:$VERSION" in
+    "nginx:$NGINX_VERSION") EXPECTED_SHA256="$NGINX_VERSION_SHA256" ;;
+    "nginx:$NGINX_MAINLINE") EXPECTED_SHA256="$NGINX_MAINLINE_SHA256" ;;
+    "nginx:$NGINX_STABLE") EXPECTED_SHA256="$NGINX_STABLE_SHA256" ;;
+    "angie:$ANGIE_VERSION") EXPECTED_SHA256="$ANGIE_SHA256" ;;
+esac
+if [ -z "$EXPECTED_SHA256" ]; then
+    echo "no pinned sha256 for $FLAVOR $VERSION" >&2
+    exit 1
+fi
+
 mkdir -p "$ROOT"
-if [ ! -f "$ROOT/${DIR}.tar.gz" ]; then
-    curl -fsSL "$URL" -o "$ROOT/${DIR}.tar.gz"
+if ! bash "$MODULE_DIR/.github/scripts/fetch-verify.sh" \
+        "$URL" "$EXPECTED_SHA256" "$ROOT/${DIR}.tar.gz"; then
+    rm -f "$ROOT/${DIR}.tar.gz"
+    exit 1
 fi
 if [ ! -d "$ROOT/$DIR" ]; then
     tar -xzf "$ROOT/${DIR}.tar.gz" -C "$ROOT"

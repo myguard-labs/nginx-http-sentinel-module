@@ -1,4 +1,4 @@
-# sync-sha: e12ff69917262e772add46a29ab65c3d1dceea1dcf5ca053a1f0c3a506862179
+# sync-sha: 3f5eb69db66eb80c95cde662e76ef5e8add12dbd796a54fb0acd25e1f02126a6
 name: CI Deep
 
 # Exhaustive dynamic analysis — monthly cron + on-demand only, NEVER on PR.
@@ -25,7 +25,6 @@ name: CI Deep
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-  NGINX_VERSION: "1.31.1"
 
 on:
   schedule:
@@ -47,6 +46,60 @@ permissions:
   contents: read
 
 jobs:
+  compatibility:
+    name: Build & Test::Nginx (${{ matrix.flavor }} ${{ matrix.channel }})
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","builder02","lxc"]') }}
+    timeout-minutes: 45
+    env:
+      TEST_BASE_PORT: "19500"
+      TEST_NGINX_PORT: "19500"
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - flavor: nginx
+            version_key: NGINX_MAINLINE
+            channel: mainline
+          - flavor: nginx
+            version_key: NGINX_STABLE
+            channel: stable
+          - flavor: angie
+            version_key: ANGIE_VERSION
+            channel: angie
+    steps:
+      - name: Checkout module
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          persist-credentials: false
+
+      - name: Load version pins
+        run: bash .github/scripts/load-versions.sh
+
+      - name: Resolve matrix version
+        env:
+          VERSION_KEY: ${{ matrix.version_key }}
+        run: |
+          version="${!VERSION_KEY:-}"
+          test -n "$version" || { echo "missing pin: $VERSION_KEY" >&2; exit 1; }
+          echo "MATRIX_VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential curl libpcre2-dev libssl-dev zlib1g-dev \
+            libhiredis-dev cpanminus libio-socket-ssl-perl
+          sudo cpanm --notest --quiet Test::Nginx
+
+      - name: Verify compatibility port band is free
+        run: bash ci/tools/max-port.sh "$TEST_BASE_PORT"
+
+      - name: Build server and run Test::Nginx
+        env:
+          MATRIX_FLAVOR: ${{ matrix.flavor }}
+        run: bash ci/tools/ci-build.sh "$MATRIX_FLAVOR" "$MATRIX_VERSION" debug
+
   fuzz:
     name: Fuzz (all targets, long)
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","builder02","lxc"]') }}
@@ -54,6 +107,9 @@ jobs:
     steps:
       - name: Checkout module
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+
+      - name: Load version pins
+        run: bash .github/scripts/load-versions.sh
 
       - name: Install build deps
         run: |
@@ -79,7 +135,7 @@ jobs:
       - name: Fuzz each target
         run: |
           set -euo pipefail
-          cd fuzz
+          cd ci/fuzz
           for t in fuzz_feed fuzz_botua fuzz_ja4h_canon; do
             echo "=== $t (${FUZZ_SECS}s) ==="
             dict=""
@@ -134,15 +190,21 @@ jobs:
     name: Valgrind Memcheck soak
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","builder02","lxc"]') }}
     timeout-minutes: 240
+    env:
+      TEST_BASE_PORT: "20000"
     steps:
       - name: Checkout module
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+      - name: Load version pins
+        run: bash .github/scripts/load-versions.sh
       - name: Install dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y \
             build-essential clang curl libpcre2-dev libssl-dev zlib1g-dev \
             libhiredis-dev valgrind
+      - name: Verify memcheck port band is free
+        run: bash ci/tools/max-port.sh "$TEST_BASE_PORT"
       - name: Build debug nginx + module
         run: bash ci/tools/ci-build.sh nginx "$NGINX_VERSION" debug
       - name: Memcheck soak (600s @ 4 conc, WITH suppressions)
@@ -167,15 +229,21 @@ jobs:
     name: Valgrind Helgrind soak
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","builder02","lxc"]') }}
     timeout-minutes: 240
+    env:
+      TEST_BASE_PORT: "20100"
     steps:
       - name: Checkout module
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+      - name: Load version pins
+        run: bash .github/scripts/load-versions.sh
       - name: Install dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y \
             build-essential clang curl libpcre2-dev libssl-dev zlib1g-dev \
             libhiredis-dev valgrind
+      - name: Verify helgrind port band is free
+        run: bash ci/tools/max-port.sh "$TEST_BASE_PORT"
       - name: Build debug nginx + module
         run: bash ci/tools/ci-build.sh nginx "$NGINX_VERSION" debug
       - name: Helgrind soak (600s @ 4 conc, --error-exitcode=99, WITH suppressions)
@@ -203,6 +271,8 @@ jobs:
     steps:
       - name: Checkout module
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+      - name: Load version pins
+        run: bash .github/scripts/load-versions.sh
       - name: Install dependencies
         run: |
           sudo apt-get update
@@ -217,21 +287,8 @@ jobs:
             pip3 install --quiet --user --break-system-packages semgrep
             echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           fi
-      - name: Generate nginx build headers (for clang-tidy)
-        run: |
-          # Analyze against the same latest-mainline nginx the build jobs use.
-          # nginx-dev's 1.24 tree is too old: the module calls
-          # ngx_http_parse_cookie_lines(), added in nginx 1.29.6.
-          set -euo pipefail
-          ver=$(curl -fsSL https://nginx.org/en/download.html \
-            | grep -oP 'nginx-\K[0-9]+\.[0-9]+\.[0-9]+(?=\.tar\.gz)' | sort -V | tail -1)
-          wget -q -O "$RUNNER_TEMP/nginx.tar.gz" \
-            "https://nginx.org/download/nginx-${ver}.tar.gz"
-          tar -xzf "$RUNNER_TEMP/nginx.tar.gz" -C "$RUNNER_TEMP"
-          mv "$RUNNER_TEMP/nginx-${ver}" "$RUNNER_TEMP/nginx-src"
-          cd "$RUNNER_TEMP/nginx-src"
-          CC=gcc ./configure --with-compat \
-            --add-dynamic-module="$GITHUB_WORKSPACE" > /dev/null
+      - name: Generate pinned nginx build headers (for clang-tidy)
+        run: bash ci/tools/ci-build.sh nginx "$NGINX_VERSION" module
       - name: flawfinder (gate on >=4)
         run: |
           set -euo pipefail
@@ -245,7 +302,7 @@ jobs:
       - name: clang-tidy (cert-*, security.*)
         run: |
           set -euo pipefail
-          N="$RUNNER_TEMP/nginx-src"
+          N="$GITHUB_WORKSPACE/.build/nginx-${NGINX_VERSION}"
           INCLUDES="-I$N/src/core -I$N/src/event -I$N/src/event/modules \
             -I$N/src/os/unix -I$N/objs -I$N/src/http -I$N/src/http/modules \
             -I$N/src/http/v2 -I$GITHUB_WORKSPACE/src -I/usr/include"

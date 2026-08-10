@@ -1,4 +1,4 @@
-# sync-sha: e3b934c853167fa736c309fa7122b1e841e322cdab624d77e06f3263cf8325d7
+# sync-sha: 8ba5d07e16cdcc7f1062343a033814f3e7324f76d9ee8d8e895b06c042d0585c
 name: Security scanners
 
 # Static/security scanners gate on every PR/push — flawfinder (gate on >=4),
@@ -33,6 +33,8 @@ jobs:
     steps:
       - name: Checkout module
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+      - name: Load version pins
+        run: bash .github/scripts/load-versions.sh
       - name: Install dependencies
         run: |
           sudo apt-get update
@@ -47,21 +49,8 @@ jobs:
             pip3 install --quiet --user --break-system-packages semgrep
             echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           fi
-      - name: Generate nginx build headers (for clang-tidy)
-        run: |
-          # Analyze against the same latest-mainline nginx the build jobs use.
-          # nginx-dev's 1.24 tree is too old: the module calls
-          # ngx_http_parse_cookie_lines(), added in nginx 1.29.6.
-          set -euo pipefail
-          ver=$(curl -fsSL https://nginx.org/en/download.html \
-            | grep -oP 'nginx-\K[0-9]+\.[0-9]+\.[0-9]+(?=\.tar\.gz)' | sort -V | tail -1)
-          wget -q -O "$RUNNER_TEMP/nginx.tar.gz" \
-            "https://nginx.org/download/nginx-${ver}.tar.gz"
-          tar -xzf "$RUNNER_TEMP/nginx.tar.gz" -C "$RUNNER_TEMP"
-          mv "$RUNNER_TEMP/nginx-${ver}" "$RUNNER_TEMP/nginx-src"
-          cd "$RUNNER_TEMP/nginx-src"
-          CC=gcc ./configure --with-compat \
-            --add-dynamic-module="$GITHUB_WORKSPACE" > /dev/null
+      - name: Generate pinned nginx build headers (for clang-tidy)
+        run: bash ci/tools/ci-build.sh nginx "$NGINX_VERSION" module
       - name: flawfinder (gate on >=4)
         run: |
           set -euo pipefail
@@ -75,7 +64,7 @@ jobs:
       - name: clang-tidy (cert-*, security.*)
         run: |
           set -euo pipefail
-          N="$RUNNER_TEMP/nginx-src"
+          N="$GITHUB_WORKSPACE/.build/nginx-${NGINX_VERSION}"
           INCLUDES="-I$N/src/core -I$N/src/event -I$N/src/event/modules \
             -I$N/src/os/unix -I$N/objs -I$N/src/http -I$N/src/http/modules \
             -I$N/src/http/v2 -I$GITHUB_WORKSPACE/src -I/usr/include"

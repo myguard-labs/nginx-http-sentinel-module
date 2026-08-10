@@ -1,4 +1,4 @@
-# sync-sha: f3b8577e33a112f38601a7e5535ae9b4bd45b9fbdca16697579e51e92af50b75
+# sync-sha: c9167efb13e8e5b1e5b7881ef99ca71dbd54cb91b2c10128ac93bed8c331a208
 name: Fuzzing
 
 # Fast fuzz regression gate on every PR/push — 120s per target on the sentinel
@@ -11,7 +11,6 @@ name: Fuzzing
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-  NGINX_VERSION: "1.31.1"
 
 on:
   workflow_call: {}
@@ -34,6 +33,9 @@ jobs:
     steps:
       - name: Checkout module
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+
+      - name: Load version pins
+        run: bash .github/scripts/load-versions.sh
 
       - name: Install build deps
         run: |

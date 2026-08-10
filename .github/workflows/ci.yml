@@ -1,4 +1,4 @@
-# sync-sha: d91c3cf081e56059cb90f0230eeb3918288e9c02e29048382675a16c7ea06d25
+# sync-sha: ec3ddfc79cf5d56de3b7f8faec7b1a539acb1fbcc2d33a4e9ca1c7c51fcc2af5
 name: CI
 
 # Single pull-request entry point. During the adoption proof this temporarily
@@ -23,6 +23,12 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/build-test.yml
+
+  asan:
+    name: A/UBSan
+    permissions:
+      contents: read
+    uses: ./.github/workflows/asan.yml
 
   security-scanners:
     name: Security Scanners
