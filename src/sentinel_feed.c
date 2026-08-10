@@ -40,7 +40,13 @@
 
 /* -------------------------------------------------------------------------
  * Per-worker loader state (one ngx_event timer per configured feed location).
+ *
+ * FUZZ_FEED_PARSE_ONLY builds the production parser below with its narrow
+ * nginx shim.  Keep the loader and request-path integration out of that build;
+ * they require the complete nginx runtime, not an alternate parser.
  * ---------------------------------------------------------------------- */
+
+#ifndef FUZZ_FEED_PARSE_ONLY
 
 typedef struct {
     ngx_event_t               ev;
@@ -57,6 +63,8 @@ typedef struct {
 #define SENTINEL_FEED_MAX_TIMERS  256
 static sentinel_feed_timer_t  *sentinel_feed_timers;
 static ngx_uint_t              sentinel_feed_timer_count;
+
+#endif
 
 /* -------------------------------------------------------------------------
  * Identity digest = SHA-256(text) — shared derivation with errrate.
@@ -491,6 +499,8 @@ sentinel_feed_parse(ngx_sentinel_zone_t *zone, ngx_log_t *log,
  * Out-of-band loader tick.
  * ---------------------------------------------------------------------- */
 
+#ifndef FUZZ_FEED_PARSE_ONLY
+
 static void
 sentinel_feed_do_load(sentinel_feed_timer_t *t)
 {
@@ -844,3 +854,5 @@ sentinel_crowdsec_signal(ngx_http_request_t *r,
                    (ngx_int_t) inputs->crowdsec_hit,
                    (ngx_uint_t) inputs->crowdsec_action);
 }
+
+#endif /* FUZZ_FEED_PARSE_ONLY */
