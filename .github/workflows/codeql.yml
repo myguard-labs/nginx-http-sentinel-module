@@ -1,4 +1,4 @@
-# sync-sha: 692b43a469aeec830382c12d0e292352736da0d6014c2a30a99020d40176d13a
+# sync-sha: 7a5691dc564c8fe9a79434cd93c50eb41157da396db9d8a5d97c90da20f8d830
 name: CodeQL
 
 env:
@@ -19,7 +19,9 @@ on:
   workflow_dispatch: {}
 
 concurrency:
-  group: codeql-${{ github.ref }}
+  # A called workflow inherits the caller's github.workflow. Including it keeps
+  # the temporary double-run proof from cancelling the standalone member.
+  group: codeql-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
