@@ -1,0 +1,51 @@
+# sync-sha: d91c3cf081e56059cb90f0230eeb3918288e9c02e29048382675a16c7ea06d25
+name: CI
+
+# Single pull-request entry point. During the adoption proof this temporarily
+# coexists with each member's own pull_request trigger, so every member is
+# expected to run twice before the standalone triggers are removed.
+
+on:
+  pull_request:
+    branches: [master]
+  workflow_dispatch: {}
+
+concurrency:
+  group: orchestrator-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    name: Build&Test
+    permissions:
+      contents: read
+    uses: ./.github/workflows/build-test.yml
+
+  security-scanners:
+    name: Security Scanners
+    permissions:
+      contents: read
+    uses: ./.github/workflows/security-scanners.yml
+
+  fuzzing:
+    name: Fuzzing
+    permissions:
+      contents: read
+    uses: ./.github/workflows/fuzzing.yml
+
+  valgrind:
+    name: Valgrind
+    permissions:
+      contents: read
+    uses: ./.github/workflows/valgrind.yml
+
+  codeql:
+    name: CodeQL
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    uses: ./.github/workflows/codeql.yml
