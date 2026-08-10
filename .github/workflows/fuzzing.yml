@@ -1,4 +1,4 @@
-# sync-sha: 88b907589717cde2017cb834315c998ae52fbe59a3defa86e2c32d7710a5009d
+# sync-sha: f3b8577e33a112f38601a7e5535ae9b4bd45b9fbdca16697579e51e92af50b75
 name: Fuzzing
 
 # Fast fuzz regression gate on every PR/push — 120s per target on the sentinel
@@ -16,8 +16,6 @@ env:
 on:
   workflow_call: {}
   push:
-    branches: [master]
-  pull_request:
     branches: [master]
   workflow_dispatch: {}
 

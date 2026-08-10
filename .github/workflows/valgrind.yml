@@ -1,4 +1,4 @@
-# sync-sha: 1e3d99e8971fe8bab9ff7ba29bcd688edc4b3451b9002d0c34e6069a9a7708ed
+# sync-sha: 448ffa45d0ddb7955647943e86ae8782811de6e41403b9ef0ddc2442a874dc94
 name: Valgrind
 
 # Valgrind memcheck lite soak on every PR/push — 60s memcheck soak of the debug
@@ -15,8 +15,6 @@ env:
 on:
   workflow_call: {}
   push:
-    branches: [master]
-  pull_request:
     branches: [master]
   workflow_dispatch: {}
 

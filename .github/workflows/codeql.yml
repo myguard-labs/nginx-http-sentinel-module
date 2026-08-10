@@ -1,4 +1,4 @@
-# sync-sha: 7a5691dc564c8fe9a79434cd93c50eb41157da396db9d8a5d97c90da20f8d830
+# sync-sha: 3d1507a2d8d05b226c977286363c16a32904c6fe6ab0c0d55b5ed1ffa913dee1
 name: CodeQL
 
 env:
@@ -10,8 +10,6 @@ on:
   # dev intentionally excluded: dev uses LOCAL CI only. Remote CodeQL runs
   # only on master (promotion) + manual dispatch.
   push:
-    branches: [master]
-  pull_request:
     branches: [master]
   schedule:
     # Monthly, day 6 @ 04:47 UTC (staggered per repo like ci-deep).

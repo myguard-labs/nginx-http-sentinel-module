@@ -1,4 +1,4 @@
-# sync-sha: 04643873b36581279b3650462fe882d7e10c826c777ed3dfc0c451b4946cb52d
+# sync-sha: ff529a50a8eec99884ac0b5ab10a597e4d5b69cb089a53a95b491be5025373c6
 name: Build and Test
 
 env:
@@ -10,8 +10,6 @@ on:
   # dev intentionally excluded: dev uses LOCAL CI only (ci/tools/ci-build.sh).
   # Remote CI runs only on master (promotion) + manual dispatch.
   push:
-    branches: [master]
-  pull_request:
     branches: [master]
   workflow_dispatch: {}
 

@@ -1,4 +1,4 @@
-# sync-sha: f215dc5acae2852f419fd32ab571714847fa69d5d739898e71efd0884f90b51f
+# sync-sha: e3b934c853167fa736c309fa7122b1e841e322cdab624d77e06f3263cf8325d7
 name: Security scanners
 
 # Static/security scanners gate on every PR/push — flawfinder (gate on >=4),
@@ -15,8 +15,6 @@ env:
 on:
   workflow_call: {}
   push:
-    branches: [master]
-  pull_request:
     branches: [master]
   workflow_dispatch: {}
 
