@@ -49,7 +49,12 @@ jobs:
             pip3 install --quiet --user --break-system-packages semgrep
             echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           fi
-      - name: Generate pinned nginx build headers (for clang-tidy)
+      - name: Restore module-build caches
+        uses: ./.github/actions/build-cache
+        with:
+          mode: module
+          nginx-version: ${{ env.NGINX_VERSION }}
+      - name: Build pinned nginx headers
         run: bash ci/tools/ci-build.sh nginx "$NGINX_VERSION" module
       - name: flawfinder (gate on >=4)
         run: |
@@ -64,7 +69,7 @@ jobs:
       - name: clang-tidy (cert-*, security.*)
         run: |
           set -euo pipefail
-          N="$GITHUB_WORKSPACE/.build/nginx-${NGINX_VERSION}"
+          N="$GITHUB_WORKSPACE/.build/nginx-${NGINX_VERSION}-module"
           INCLUDES="-I$N/src/core -I$N/src/event -I$N/src/event/modules \
             -I$N/src/os/unix -I$N/objs -I$N/src/http -I$N/src/http/modules \
             -I$N/src/http/v2 -I$GITHUB_WORKSPACE/src -I/usr/include"

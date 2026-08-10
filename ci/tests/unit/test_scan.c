@@ -55,6 +55,7 @@ main(void)
     check(scan("Googlebo") == SENTINEL_UA_NEUTRAL, "truncated good token is neutral");
     check(scan("ordinary-browser") == SENTINEL_UA_NEUTRAL, "clean UA is neutral");
 
+
     if (failures != 0) {
         fprintf(stderr, "%u/%u scan checks failed\n", failures, checks);
         return 1;

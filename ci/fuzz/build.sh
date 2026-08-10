@@ -28,26 +28,9 @@ if [ "${1:-}" = "clean" ]; then
 fi
 
 # --- Locate nginx source headers. ------------------------------------------
-# Accept NGINX_VERSION from the environment or auto-detect from .build/.
-if [ -z "${NGINX_VERSION:-}" ]; then
-    NGINX_VERSION=$(
-        for nginx_dir in "$REPO_ROOT"/.build/nginx-*; do
-            [ -d "$nginx_dir" ] || continue
-            basename "$nginx_dir" | sed 's/^nginx-//'
-        done | sort -V | tail -1
-    )
-fi
-if [ -z "$NGINX_VERSION" ]; then
-    echo "ERROR: could not determine NGINX_VERSION; run ci/tools/ci-build.sh first" >&2
-    exit 1
-fi
-
-NGX_SRC="$REPO_ROOT/.build/nginx-$NGINX_VERSION"
-if [ ! -d "$NGX_SRC/src/core" ]; then
-    echo "ERROR: nginx source not found at $NGX_SRC" >&2
-    echo "       Run: bash ci/tools/ci-build.sh nginx $NGINX_VERSION" >&2
-    exit 1
-fi
+# Fuzz workflows build module mode, whose tree suffix is part of the cache
+# correctness boundary. One helper owns the version/suffix parsing.
+NGX_SRC="$(NGINX_BUILD_MODE=module sh "$REPO_ROOT/ci/tools/nginx-tree.sh" module)"
 
 echo "Using nginx source: $NGX_SRC"
 echo "Building into: $BIN_DIR"

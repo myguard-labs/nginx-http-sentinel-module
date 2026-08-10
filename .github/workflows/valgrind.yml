@@ -48,6 +48,12 @@ jobs:
       - name: Verify memcheck port band is free
         run: bash ci/tools/max-port.sh "$TEST_BASE_PORT"
 
+      - name: Restore build caches
+        uses: ./.github/actions/build-cache
+        with:
+          mode: debug
+          nginx-version: ${{ env.NGINX_VERSION }}
+
       - name: Build debug nginx + module
         run: bash ci/tools/ci-build.sh nginx "$NGINX_VERSION" debug
 
@@ -56,4 +62,4 @@ jobs:
           USE_VALGRIND: "1"
         run: |
           bash ci/tools/soak.sh \
-            "$GITHUB_WORKSPACE/.build/nginx-${NGINX_VERSION}/objs/nginx" 60 4
+            "$GITHUB_WORKSPACE/.build/nginx-${NGINX_VERSION}-debug/objs/nginx" 60 4

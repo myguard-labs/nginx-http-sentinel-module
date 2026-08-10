@@ -88,11 +88,11 @@ jobs:
             build-essential clang curl libpcre2-dev libssl-dev zlib1g-dev \
             libhiredis-dev
 
-      - name: Cache source tarball
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      - name: Restore build caches
+        uses: ./.github/actions/build-cache
         with:
-          path: .build/nginx-${{ env.NGINX_VERSION }}.tar.gz
-          key: src-nginx-${{ env.NGINX_VERSION }}
+          mode: debug
+          nginx-version: ${{ env.NGINX_VERSION }}
 
       - name: Verify build test port band is free
         run: bash ci/tools/max-port.sh "$TEST_BASE_PORT"
@@ -102,13 +102,13 @@ jobs:
           CC: gcc
         run: |
           bash ci/tools/ci-build.sh nginx "$NGINX_VERSION"
-          build=".build/nginx-${NGINX_VERSION}/objs"
+          build=".build/nginx-${NGINX_VERSION}-debug/objs"
           test -f "$build/ngx_http_sentinel_module.so"
           ls "$build"/*nginx "$build"/*angie 2>/dev/null || true
 
       - name: Strict module compile
         run: |
-          build=".build/nginx-${NGINX_VERSION}"
+          build=".build/nginx-${NGINX_VERSION}-debug"
           cflags=$(awk '/^CFLAGS[[:space:]]*=/{sub(/^CFLAGS[[:space:]]*=[[:space:]]*/,""); print; exit}' "$build/objs/Makefile")
           incs=$(awk '/^ALL_INCS[[:space:]]*=/{found=1} found{line=$0; sub(/^ALL_INCS[[:space:]]*=[[:space:]]*/,"",line); continued=(line ~ /\\$/); gsub(/\\$/, "", line); printf "%s ", line; if (!continued) exit}' "$build/objs/Makefile")
           # shellcheck disable=SC2086
@@ -128,8 +128,8 @@ jobs:
       - name: Stage artifact
         run: |
           mkdir artifact
-          cp ".build/nginx-${NGINX_VERSION}/objs/nginx" artifact/
-          cp ".build/nginx-${NGINX_VERSION}/objs/ngx_http_sentinel_module.so" artifact/
+          cp ".build/nginx-${NGINX_VERSION}-debug/objs/nginx" artifact/
+          cp ".build/nginx-${NGINX_VERSION}-debug/objs/ngx_http_sentinel_module.so" artifact/
 
       - name: Upload nginx artifact
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
@@ -206,13 +206,19 @@ jobs:
       - name: Verify Test::Nginx port band is free
         run: bash ci/tools/max-port.sh "$TEST_BASE_PORT"
 
+      - name: Restore build caches
+        uses: ./.github/actions/build-cache
+        with:
+          mode: debug
+          nginx-version: ${{ env.NGINX_VERSION }}
+
       - name: Build dynamic module
         run: bash ci/tools/ci-build.sh nginx "$NGINX_VERSION"
 
       - name: Run ci/t/basic.t
         env:
-          TEST_NGINX_BINARY: ${{ github.workspace }}/.build/nginx-${{ env.NGINX_VERSION }}/objs/nginx
+          TEST_NGINX_BINARY: ${{ github.workspace }}/.build/nginx-${{ env.NGINX_VERSION }}-debug/objs/nginx
           TEST_NGINX_SERVROOT: ${{ github.workspace }}/ci/t/servroot
-          TEST_NGINX_LOAD_MODULES: ${{ github.workspace }}/.build/nginx-${{ env.NGINX_VERSION }}/objs/ngx_http_sentinel_module.so
+          TEST_NGINX_LOAD_MODULES: ${{ github.workspace }}/.build/nginx-${{ env.NGINX_VERSION }}-debug/objs/ngx_http_sentinel_module.so
         run: |
           prove -v ci/t/basic.t
