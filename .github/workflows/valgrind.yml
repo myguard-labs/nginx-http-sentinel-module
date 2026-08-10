@@ -1,4 +1,4 @@
-# sync-sha: 51aa982add0adc0b8446bfb86c8212a1f68172a1a01efd5e9aab3f8ca8aab7b4
+# sync-sha: 1e3d99e8971fe8bab9ff7ba29bcd688edc4b3451b9002d0c34e6069a9a7708ed
 name: Valgrind
 
 # Valgrind memcheck lite soak on every PR/push — 60s memcheck soak of the debug
@@ -13,6 +13,7 @@ env:
   NGINX_VERSION: "1.31.1"
 
 on:
+  workflow_call: {}
   push:
     branches: [master]
   pull_request:

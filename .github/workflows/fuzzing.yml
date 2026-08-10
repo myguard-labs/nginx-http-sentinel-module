@@ -1,4 +1,4 @@
-# sync-sha: c12bacc030f6c88b8e0340ff6725313b9f49dfcdcc49c60db8fcd460afd97122
+# sync-sha: 88b907589717cde2017cb834315c998ae52fbe59a3defa86e2c32d7710a5009d
 name: Fuzzing
 
 # Fast fuzz regression gate on every PR/push — 120s per target on the sentinel
@@ -14,6 +14,7 @@ env:
   NGINX_VERSION: "1.31.1"
 
 on:
+  workflow_call: {}
   push:
     branches: [master]
   pull_request:
@@ -52,7 +53,7 @@ jobs:
       - name: Run each target 120s
         run: |
           set -euo pipefail
-          cd fuzz
+          cd ci/fuzz
           for t in fuzz_feed fuzz_botua fuzz_ja4h_canon; do
             echo "=== $t (120s) ==="
             dict=""

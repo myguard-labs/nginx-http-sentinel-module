@@ -1,4 +1,4 @@
-# sync-sha: b4fcb8d756cce08af27e3321fdac06ff7a562c8fcfc300288866d7a3882aefab
+# sync-sha: 692b43a469aeec830382c12d0e292352736da0d6014c2a30a99020d40176d13a
 name: CodeQL
 
 env:
@@ -6,6 +6,7 @@ env:
   NGINX_VERSION: "1.31.1"
 
 on:
+  workflow_call: {}
   # dev intentionally excluded: dev uses LOCAL CI only. Remote CodeQL runs
   # only on master (promotion) + manual dispatch.
   push:

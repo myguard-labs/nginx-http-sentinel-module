@@ -1,4 +1,4 @@
-# sync-sha: 1e98ce357274c060e2be7b43bf90c49432faaa4276c60b9712dec87613ffd6bb
+# sync-sha: f215dc5acae2852f419fd32ab571714847fa69d5d739898e71efd0884f90b51f
 name: Security scanners
 
 # Static/security scanners gate on every PR/push — flawfinder (gate on >=4),
@@ -13,6 +13,7 @@ env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 on:
+  workflow_call: {}
   push:
     branches: [master]
   pull_request:
