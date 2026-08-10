@@ -1,4 +1,4 @@
-# sync-sha: a00a8d8c98266e80edda4e7e9aabe9d49c7bdcb6f09996ee092874db02fe150c
+# sync-sha: c9167efb13e8e5b1e5b7881ef99ca71dbd54cb91b2c10128ac93bed8c331a208
 name: Fuzzing
 
 # Fast fuzz regression gate on every PR/push — 120s per target on the sentinel
@@ -11,12 +11,10 @@ name: Fuzzing
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-  NGINX_VERSION: "1.31.1"
 
 on:
+  workflow_call: {}
   push:
-    branches: [master]
-  pull_request:
     branches: [master]
   workflow_dispatch: {}
 
@@ -30,11 +28,14 @@ permissions:
 jobs:
   fuzz-regression:
     name: Fuzz regression (120s/target)
-    runs-on: [self-hosted, builder02, lxc]
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","builder02","lxc"]') }}
     timeout-minutes: 30
     steps:
       - name: Checkout module
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+
+      - name: Load version pins
+        run: bash .github/scripts/load-versions.sh
 
       - name: Install build deps
         run: |
@@ -44,15 +45,15 @@ jobs:
             libhiredis-dev
 
       - name: Fetch + configure nginx source (fuzz build needs headers)
-        run: bash tools/ci-build.sh nginx "$NGINX_VERSION" module
+        run: bash ci/tools/ci-build.sh nginx "$NGINX_VERSION" module
 
       - name: Build fuzz targets
-        run: bash fuzz/build.sh
+        run: bash ci/fuzz/build.sh
 
       - name: Run each target 120s
         run: |
           set -euo pipefail
-          cd fuzz
+          cd ci/fuzz
           for t in fuzz_feed fuzz_botua fuzz_ja4h_canon; do
             echo "=== $t (120s) ==="
             dict=""
@@ -76,5 +77,5 @@ jobs:
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
           name: fuzz-fast-crashes
-          path: ${{ github.workspace }}/fuzz/crash-*
+          path: ${{ github.workspace }}/ci/fuzz/crash-*
           retention-days: 14

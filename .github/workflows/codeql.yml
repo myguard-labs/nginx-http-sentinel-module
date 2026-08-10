@@ -1,16 +1,14 @@
-# sync-sha: 9fad8e7950c7d89b6112fceaadfc807f0664587c00a6d74fd7529215565975cf
+# sync-sha: 3c5008f5149ad371956d5e70bef49278499769bc6d753b1485d1d5684464340d
 name: CodeQL
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-  NGINX_VERSION: "1.31.1"
 
 on:
+  workflow_call: {}
   # dev intentionally excluded: dev uses LOCAL CI only. Remote CodeQL runs
   # only on master (promotion) + manual dispatch.
   push:
-    branches: [master]
-  pull_request:
     branches: [master]
   schedule:
     # Monthly, day 6 @ 04:47 UTC (staggered per repo like ci-deep).
@@ -18,7 +16,9 @@ on:
   workflow_dispatch: {}
 
 concurrency:
-  group: codeql-${{ github.ref }}
+  # A called workflow inherits the caller's github.workflow. Including it keeps
+  # the temporary double-run proof from cancelling the standalone member.
+  group: codeql-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -35,6 +35,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+
+      - name: Load version pins
+        run: bash .github/scripts/load-versions.sh
 
       - name: Install build dependencies
         run: |
@@ -61,7 +64,7 @@ jobs:
           key: src-nginx-${{ env.NGINX_VERSION }}
 
       - name: Build traced source
-        run: bash tools/ci-build.sh nginx "$NGINX_VERSION" module
+        run: bash ci/tools/ci-build.sh nginx "$NGINX_VERSION" module
 
       # This is a PRIVATE repo without GitHub Advanced Security. The
       # codeql-action always contacts the code-scanning / workflow-runs API

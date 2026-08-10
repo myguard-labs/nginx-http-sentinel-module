@@ -388,7 +388,7 @@ sentinel_cssink_scan_loc(ngx_http_location_tree_node_t *node)
     }
 
     if (node->exact) {
-        clcf = node->exact;
+        clcf = SENTINEL_TREE_LOC_CONF(node->exact);
         lcf  = clcf->loc_conf[ngx_http_sentinel_module.ctx_index];
         if (lcf != NULL && lcf->cs_sink_path.len > 0
             && lcf->cs_sink_zone != NULL)
@@ -397,7 +397,7 @@ sentinel_cssink_scan_loc(ngx_http_location_tree_node_t *node)
         }
     }
     if (node->inclusive) {
-        clcf = node->inclusive;
+        clcf = SENTINEL_TREE_LOC_CONF(node->inclusive);
         lcf  = clcf->loc_conf[ngx_http_sentinel_module.ctx_index];
         if (lcf != NULL && lcf->cs_sink_path.len > 0
             && lcf->cs_sink_zone != NULL)
@@ -487,7 +487,8 @@ sentinel_cssink_init_process(ngx_cycle_t *cycle)
     if (sc->owner) {
         sc->set_cap = NGX_SENTINEL_CSSINK_RING;
         sc->set = ngx_pcalloc(cycle->pool,
-                              sizeof(sentinel_cssink_decision_t) * sc->set_cap);
+                              sizeof(sentinel_cssink_decision_t
+                                     [NGX_SENTINEL_CSSINK_RING]));
         if (sc->set == NULL) {
             return NGX_OK;      /* fail-open: enqueue still works, no file */
         }

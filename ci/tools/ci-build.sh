@@ -3,10 +3,22 @@
 set -euo pipefail
 
 FLAVOR="${1:-nginx}"
-VERSION="${2:-1.31.1}"
 MODE="${3:-debug}"
 ROOT="${BUILD_ROOT:-$PWD/.build}"
 MODULE_DIR="$PWD"
+
+# Validate and load the single source of truth for release versions and source
+# archive digests before selecting a default version.
+# shellcheck source=ci/tools/versions-env.sh
+. "$MODULE_DIR/ci/tools/versions-env.sh"
+load_versions_env "$MODULE_DIR/.github/versions.env"
+
+case "$FLAVOR" in
+    nginx) DEFAULT_VERSION="$NGINX_VERSION" ;;
+    angie) DEFAULT_VERSION="$ANGIE_VERSION" ;;
+    *) DEFAULT_VERSION="" ;;
+esac
+VERSION="${2:-$DEFAULT_VERSION}"
 
 case "$FLAVOR" in
     nginx)
@@ -25,9 +37,23 @@ case "$FLAVOR" in
         ;;
 esac
 
+EXPECTED_SHA256=""
+case "$FLAVOR:$VERSION" in
+    "nginx:$NGINX_VERSION") EXPECTED_SHA256="$NGINX_VERSION_SHA256" ;;
+    "nginx:$NGINX_MAINLINE") EXPECTED_SHA256="$NGINX_MAINLINE_SHA256" ;;
+    "nginx:$NGINX_STABLE") EXPECTED_SHA256="$NGINX_STABLE_SHA256" ;;
+    "angie:$ANGIE_VERSION") EXPECTED_SHA256="$ANGIE_SHA256" ;;
+esac
+if [ -z "$EXPECTED_SHA256" ]; then
+    echo "no pinned sha256 for $FLAVOR $VERSION" >&2
+    exit 1
+fi
+
 mkdir -p "$ROOT"
-if [ ! -f "$ROOT/${DIR}.tar.gz" ]; then
-    curl -fsSL "$URL" -o "$ROOT/${DIR}.tar.gz"
+if ! bash "$MODULE_DIR/.github/scripts/fetch-verify.sh" \
+        "$URL" "$EXPECTED_SHA256" "$ROOT/${DIR}.tar.gz"; then
+    rm -f "$ROOT/${DIR}.tar.gz"
+    exit 1
 fi
 if [ ! -d "$ROOT/$DIR" ]; then
     tar -xzf "$ROOT/${DIR}.tar.gz" -C "$ROOT"
@@ -86,31 +112,31 @@ fi
 # Unit tests: pure-C score functions (no nginx link required).
 # ---------------------------------------------------------------------------
 UNIT_BIN="$ROOT/test_score"
-cc -std=c99 -I "$MODULE_DIR/src" -o "$UNIT_BIN" "$MODULE_DIR/t/test_score.c"
+cc -std=c99 -I "$MODULE_DIR/src" -o "$UNIT_BIN" "$MODULE_DIR/ci/tests/unit/test_score.c"
 "$UNIT_BIN"
 
 # ---------------------------------------------------------------------------
-# Test::Nginx black-box suite (t/basic.t). Needs the dynamic module + a real
+# Test::Nginx black-box suite (ci/t/basic.t). Needs the dynamic module + a real
 # binary, so skip on asan (no module built) and module-only modes. Soft-skip
 # if Test::Nginx / prove are absent so a bare dev box still builds.
 # NOTE: Test::Nginx injects its own Host header; pass extra request headers via
 # `--- more_headers`, NOT a raw `--- request eval` (that yields a dup-Host
-# anomaly and skews the score). See t/basic.t header comment.
+# anomaly and skews the score). See ci/t/basic.t header comment.
 # ---------------------------------------------------------------------------
 if [ "$MODE" != "asan" ] && [ "$MODE" != "module" ]; then
     if command -v prove >/dev/null 2>&1 \
        && perl -MTest::Nginx::Socket -e1 >/dev/null 2>&1; then
-        echo "[ci-build] running t/basic.t (Test::Nginx)"
+        echo "[ci-build] running ci/t/basic.t (Test::Nginx)"
         # Test::Nginx derives servroot from the .t file's dir, which for an
         # out-of-tree binary can resolve under the (non-writable / absent)
         # build tree. Pin it to a writable path next to the test file.
-        SERVROOT="$MODULE_DIR/t/servroot"
+        SERVROOT="$MODULE_DIR/ci/t/servroot"
         rm -rf "$SERVROOT"
         TEST_NGINX_BINARY="$ROOT/$DIR/objs/$BINARY" \
         TEST_NGINX_SERVROOT="$SERVROOT" \
         TEST_NGINX_LOAD_MODULES="$ROOT/$DIR/objs/ngx_http_sentinel_module.so" \
-        prove "$MODULE_DIR/t/basic.t"
+        prove "$MODULE_DIR/ci/t/basic.t"
     else
-        echo "[ci-build] SKIP t/basic.t (prove / Test::Nginx not installed)"
+        echo "[ci-build] SKIP ci/t/basic.t (prove / Test::Nginx not installed)"
     fi
 fi

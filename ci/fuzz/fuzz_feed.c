@@ -20,7 +20,7 @@
  * calls (upsert, sweep, shmtx lock) are no-op stubs — we are fuzzing the
  * parser, not the shared-memory layer.
  *
- * Build: see fuzz/build.sh
+ * Build: see ci/fuzz/build.sh
  */
 
 #include <stdint.h>

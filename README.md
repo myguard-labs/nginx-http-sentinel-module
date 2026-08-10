@@ -1,11 +1,13 @@
 # nginx-http-sentinel-module
 
-[![Build & Test](https://github.com/myguard-labs/nginx-http-sentinel-module/actions/workflows/build-test.yml/badge.svg)](https://github.com/myguard-labs/nginx-http-sentinel-module/actions/workflows/build-test.yml)
-[![Security scanners](https://github.com/myguard-labs/nginx-http-sentinel-module/actions/workflows/security-scanners.yml/badge.svg)](https://github.com/myguard-labs/nginx-http-sentinel-module/actions/workflows/security-scanners.yml)
+[![Build&Test](https://github.com/myguard-labs/nginx-http-sentinel-module/actions/workflows/build-test.yml/badge.svg)](https://github.com/myguard-labs/nginx-http-sentinel-module/actions/workflows/build-test.yml)
+[![Security Scanners](https://github.com/myguard-labs/nginx-http-sentinel-module/actions/workflows/security-scanners.yml/badge.svg)](https://github.com/myguard-labs/nginx-http-sentinel-module/actions/workflows/security-scanners.yml)
 [![Fuzzing](https://github.com/myguard-labs/nginx-http-sentinel-module/actions/workflows/fuzzing.yml/badge.svg)](https://github.com/myguard-labs/nginx-http-sentinel-module/actions/workflows/fuzzing.yml)
 [![Valgrind](https://github.com/myguard-labs/nginx-http-sentinel-module/actions/workflows/valgrind.yml/badge.svg)](https://github.com/myguard-labs/nginx-http-sentinel-module/actions/workflows/valgrind.yml)
-[![CI Deep](https://github.com/myguard-labs/nginx-http-sentinel-module/actions/workflows/ci-deep.yml/badge.svg)](https://github.com/myguard-labs/nginx-http-sentinel-module/actions/workflows/ci-deep.yml)
 [![CodeQL](https://github.com/myguard-labs/nginx-http-sentinel-module/actions/workflows/codeql.yml/badge.svg)](https://github.com/myguard-labs/nginx-http-sentinel-module/actions/workflows/codeql.yml)
+[![A/UBSan](https://github.com/myguard-labs/nginx-http-sentinel-module/actions/workflows/asan.yml/badge.svg)](https://github.com/myguard-labs/nginx-http-sentinel-module/actions/workflows/asan.yml)
+[![Lint](https://github.com/myguard-labs/nginx-http-sentinel-module/actions/workflows/lint.yml/badge.svg)](https://github.com/myguard-labs/nginx-http-sentinel-module/actions/workflows/lint.yml)
+[![CI Deep](https://github.com/myguard-labs/nginx-http-sentinel-module/actions/workflows/ci-deep.yml/badge.svg)](https://github.com/myguard-labs/nginx-http-sentinel-module/actions/workflows/ci-deep.yml)
 
 A single nginx PREACCESS module that scores every client and acts on the verdict —
 tarpit bots, block scanners, PoW-challenge grey-area requests, feed decisions back
@@ -13,6 +15,27 @@ to CrowdSec. No network in the request path, no external process, no added laten
 
 Ships as `libnginx-mod-http-sentinel` in the
 [deb.myguard.nl](https://deb.myguard.nl/nginx-modules/) nginx / angie build.
+
+---
+
+## CI
+
+Only `ci.yml` has a `pull_request` trigger. Its reusable workflow members keep
+the fast PR gates under one entry point; long discovery runs stay scheduled.
+
+| Workflow | Trigger | Gates |
+|---|---|---|
+| `build-test.yml` | PR via `ci.yml` | validation, strict module build, `.so` artifact, live runtime/Redis suite, Test::Nginx |
+| `security-scanners.yml` | PR via `ci.yml` | flawfinder ≥4, clang-tidy, semgrep |
+| `fuzzing.yml` | PR via `ci.yml` | all three production-linked fuzz surfaces |
+| `valgrind.yml` | PR via `ci.yml` | 60-second memcheck soak |
+| `codeql.yml` | PR via `ci.yml` + monthly | CodeQL over `src/` |
+| `asan.yml` | PR via `ci.yml` | static ASan/UBSan runtime suite and request-storm soak |
+| `lint.yml` | PR via `ci.yml` after the PR2 linter adoption | the shared `ci/linter/` gate on a hosted runner |
+| `ci-deep.yml` | monthly + dispatch | long fuzz, memcheck, helgrind, scanners, nginx mainline/stable and Angie compatibility |
+
+`bump.yml` runs weekly or by dispatch to refresh verified nginx/Angie source
+pins, action/tool pins, and `ci/vendor/nginx-tests` through a reviewable PR.
 
 ---
 
@@ -730,7 +753,7 @@ Example PromQL: `rate(sentinel_verdict_total{v="block"}[5m])`
 ## Development
 
 Feature branch off `master` → PR to `master` → remote CI green → squash-merge.
-Build/test standalone: `bash tools/ci-build.sh`. Every PR/push runs build-test,
+Build/test standalone: `bash ci/tools/ci-build.sh`. Every PR/push runs build-test,
 security-scanners, fuzzing (120s/target regression) and valgrind (memcheck lite);
 the exhaustive fuzz + memcheck/helgrind soak (ci-deep) runs monthly (remote cron) and weekly (local cron).
 

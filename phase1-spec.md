@@ -27,15 +27,15 @@ src/sentinel_errrate.c           # error-burst sliding counter (absorbed from er
 src/sentinel_botua.c             # UA bot heuristics (static substring table, no regex)
 src/sentinel_shm.c               # rbtree + slab + LRU + TTL shmem zone (prior-art: error-abuse init_zone/rbtree_insert)
 src/sentinel_score.c             # STUB: ngx_int_t sentinel_score_compute(...) returns 0 + TODO marker
-tools/ci-build.sh                # copy+adapt from error-abuse
-tools/test_runtime.py            # copy+adapt
-tools/valgrind.supp              # copy
+ci/tools/ci-build.sh                # copy+adapt from error-abuse
+ci/tools/test_runtime.py            # copy+adapt
+ci/tools/valgrind.supp              # copy
 .github/workflows/build-test.yml # copy+adapt (module name)
 .github/workflows/codeql.yml     # copy+adapt
 .github/workflows/valgrind.yml   # copy+adapt: workflow_dispatch + monthly schedule ONLY
 .github/workflows/fuzzing.yml    # copy+adapt: workflow_dispatch + monthly schedule ONLY
 .github/workflows/security-scanners.yml
-t/basic.t                        # load module, shadow-mode request, assert vars set, assert allow
+ci/t/basic.t                        # load module, shadow-mode request, assert vars set, assert allow
 ```
 
 ## config
@@ -124,7 +124,7 @@ string; bail to a zero/empty hash on overflow (fail-open).
 Copy error-abuse `tools/` + `.github/workflows/`, adapt module name + paths.
 build-test/codeql/security-scanners run on push/PR. valgrind + fuzzing =
 `workflow_dispatch` + monthly `schedule` ONLY (per workflow.md — never on every
-dev PR). `t/basic.t` must load the .so, issue a request with `sentinel on;
+dev PR). `ci/t/basic.t` must load the .so, issue a request with `sentinel on;
 sentinel_mode shadow;`, and assert the 3 variables are populated + response is
 the normal upstream/200 (shadow enforces nothing).
 

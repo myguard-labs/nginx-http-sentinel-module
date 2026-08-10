@@ -1593,8 +1593,8 @@ def main() -> int:
         raise FileNotFoundError(module)
 
     # Phase 2 - static check (no nginx needed). Module src is relative to this
-    # test script (tools/../src), NOT the nginx build tree.
-    src_dir = pathlib.Path(__file__).parent.parent / "src"
+    # test script (ci/tools/../../src), NOT the nginx build tree.
+    src_dir = pathlib.Path(__file__).parent.parent.parent / "src"
     if (src_dir / "sentinel_tarpit.c").exists():
         test_tarpit_no_malloc_grep(src_dir)
     else:

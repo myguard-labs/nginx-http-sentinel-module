@@ -641,6 +641,7 @@ ngx_int_t
 sentinel_crowdsec_init_process(ngx_cycle_t *cycle)
 {
     ngx_array_t   feeds;
+    size_t        timers_size;
     ngx_uint_t    i;
     ngx_sentinel_loc_conf_t  **lcfp;
 
@@ -658,8 +659,12 @@ sentinel_crowdsec_init_process(ngx_cycle_t *cycle)
         feeds.nelts = SENTINEL_FEED_MAX_TIMERS;
     }
 
-    sentinel_feed_timers = ngx_pcalloc(cycle->pool,
-                              sizeof(sentinel_feed_timer_t) * feeds.nelts);
+    if (feeds.nelts > NGX_MAX_SIZE_T_VALUE / sizeof(sentinel_feed_timer_t)) {
+        return NGX_OK;
+    }
+    timers_size = sizeof(sentinel_feed_timer_t) * feeds.nelts;
+
+    sentinel_feed_timers = ngx_pcalloc(cycle->pool, timers_size);
     if (sentinel_feed_timers == NULL) {
         return NGX_OK;
     }
@@ -768,12 +773,12 @@ sentinel_feed_collect_loc(ngx_http_location_tree_node_t *node,
     }
 
     if (node->exact) {
-        clcf = node->exact;
+        clcf = SENTINEL_TREE_LOC_CONF(node->exact);
         lcf  = clcf->loc_conf[ngx_http_sentinel_module.ctx_index];
         sentinel_feed_add(out, lcf);
     }
     if (node->inclusive) {
-        clcf = node->inclusive;
+        clcf = SENTINEL_TREE_LOC_CONF(node->inclusive);
         lcf  = clcf->loc_conf[ngx_http_sentinel_module.ctx_index];
         sentinel_feed_add(out, lcf);
     }

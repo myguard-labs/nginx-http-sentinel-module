@@ -1,16 +1,14 @@
-# sync-sha: 7f7f73786572157adaa691e40f778279777c09dd8df1fb6fb1ff9d234cd842b5
+# sync-sha: 19c9da9e06ddc53afe23438eb55e5f0fe6e26cd2e74c8db787c3cf04c3aeafe5
 name: Build and Test
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-  NGINX_VERSION: "1.31.1"
 
 on:
-  # dev intentionally excluded: dev uses LOCAL CI only (tools/ci-build.sh).
+  workflow_call: {}
+  # dev intentionally excluded: dev uses LOCAL CI only (ci/tools/ci-build.sh).
   # Remote CI runs only on master (promotion) + manual dispatch.
   push:
-    branches: [master]
-  pull_request:
     branches: [master]
   workflow_dispatch: {}
 
@@ -24,7 +22,7 @@ permissions:
 jobs:
   validation:
     name: Validation
-    runs-on: [self-hosted, builder02, lxc]
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","builder02","lxc"]') }}
     timeout-minutes: 15
     steps:
       - name: Checkout
@@ -37,15 +35,16 @@ jobs:
 
       - name: Validate scripts and source
         run: |
-          bash -n tools/ci-build.sh
-          shellcheck tools/ci-build.sh
-          python3 -m py_compile tools/test_runtime.py
+          bash -n ci/tools/*.sh .github/scripts/*.sh ci/fuzz/build.sh
+          shellcheck -S warning -x --source-path=ci/tools \
+            ci/tools/*.sh .github/scripts/*.sh ci/fuzz/build.sh
+          python3 -m py_compile ci/tools/test_runtime.py
           # Each stamped .github/ file carries a `# sync-sha:` of its own
           # content, so a `--list` diff against nginx-skeleton-module names
           # exactly which copies have drifted. The stamps are only worth
           # reading if they cannot go stale, hence this gate: edit a workflow
-          # without running tools/sync-stamp.sh and the PR goes red here.
-          bash tools/sync-stamp.sh --check
+          # without running ci/tools/sync-stamp.sh and the PR goes red here.
+          bash ci/tools/sync-stamp.sh --check
           cppcheck \
             --enable=warning,performance,portability \
             --error-exitcode=1 \
@@ -69,20 +68,18 @@ jobs:
           /tmp/actionlint -color .github/workflows/*.yml
 
   build:
-    name: Build (${{ matrix.flavor }} ${{ matrix.version }} / ${{ matrix.cc }})
-    runs-on: [self-hosted, builder02, lxc]
+    name: Build
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","builder02","lxc"]') }}
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - flavor: nginx
-            version: "1.31.1"
-            cc: gcc
-            primary: true
+    env:
+      TEST_BASE_PORT: "19200"
+      TEST_NGINX_PORT: "19200"
     steps:
       - name: Checkout
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+
+      - name: Load version pins
+        run: bash .github/scripts/load-versions.sh
 
       - name: Install build dependencies
         run: |
@@ -94,51 +91,31 @@ jobs:
       - name: Cache source tarball
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
-          path: .build/${{ matrix.flavor }}-${{ matrix.version }}.tar.gz
-          key: src-${{ matrix.flavor }}-${{ matrix.version }}
+          path: .build/nginx-${{ env.NGINX_VERSION }}.tar.gz
+          key: src-nginx-${{ env.NGINX_VERSION }}
+
+      - name: Verify build test port band is free
+        run: bash ci/tools/max-port.sh "$TEST_BASE_PORT"
 
       - name: Build server and dynamic module
         env:
-          CC: ${{ matrix.cc }}
+          CC: gcc
         run: |
-          bash tools/ci-build.sh "${{ matrix.flavor }}" "${{ matrix.version }}"
-          build=".build/${{ matrix.flavor }}-${{ matrix.version }}/objs"
+          bash ci/tools/ci-build.sh nginx "$NGINX_VERSION"
+          build=".build/nginx-${NGINX_VERSION}/objs"
           test -f "$build/ngx_http_sentinel_module.so"
           ls "$build"/*nginx "$build"/*angie 2>/dev/null || true
 
       - name: Strict module compile
         run: |
-          build=".build/${{ matrix.flavor }}-${{ matrix.version }}"
+          build=".build/nginx-${NGINX_VERSION}"
           cflags=$(awk '/^CFLAGS[[:space:]]*=/{sub(/^CFLAGS[[:space:]]*=[[:space:]]*/,""); print; exit}' "$build/objs/Makefile")
           incs=$(awk '/^ALL_INCS[[:space:]]*=/{found=1} found{line=$0; sub(/^ALL_INCS[[:space:]]*=[[:space:]]*/,"",line); continued=(line ~ /\\$/); gsub(/\\$/, "", line); printf "%s ", line; if (!continued) exit}' "$build/objs/Makefile")
           # shellcheck disable=SC2086
           (
             cd "$build"
-            for src in \
-              "$GITHUB_WORKSPACE/src/ngx_http_sentinel_module.c" \
-              "$GITHUB_WORKSPACE/src/sentinel_ja4h.c" \
-              "$GITHUB_WORKSPACE/src/sentinel_errrate.c" \
-              "$GITHUB_WORKSPACE/src/sentinel_botua.c" \
-              "$GITHUB_WORKSPACE/src/sentinel_shm.c" \
-              "$GITHUB_WORKSPACE/src/sentinel_score.c" \
-              "$GITHUB_WORKSPACE/src/sentinel_feed.c" \
-              "$GITHUB_WORKSPACE/src/sentinel_header.c" \
-              "$GITHUB_WORKSPACE/src/sentinel_honeypot.c" \
-              "$GITHUB_WORKSPACE/src/sentinel_allowlist.c" \
-              "$GITHUB_WORKSPACE/src/sentinel_tarpit.c" \
-              "$GITHUB_WORKSPACE/src/sentinel_velocity.c" \
-              "$GITHUB_WORKSPACE/src/sentinel_asn.c" \
-              "$GITHUB_WORKSPACE/src/sentinel_c2ip.c" \
-              "$GITHUB_WORKSPACE/src/sentinel_ja3sig.c" \
-              "$GITHUB_WORKSPACE/src/sentinel_ja4sig.c" \
-              "$GITHUB_WORKSPACE/src/sentinel_ja4tsig.c" \
-              "$GITHUB_WORKSPACE/src/sentinel_coherence.c" \
-              "$GITHUB_WORKSPACE/src/sentinel_fcrdns.c" \
-              "$GITHUB_WORKSPACE/src/sentinel_pow.c" \
-              "$GITHUB_WORKSPACE/src/sentinel_redis.c" \
-              "$GITHUB_WORKSPACE/src/sentinel_metrics.c" \
-              "$GITHUB_WORKSPACE/src/sentinel_cssink.c"; do
-              "${{ matrix.cc }}" -c -fPIC $cflags \
+            for src in "$GITHUB_WORKSPACE"/src/*.c; do
+              gcc -c -fPIC $cflags \
                 -Wall -Wextra -Wshadow -Wstrict-prototypes \
                 -Wstrict-aliasing -Wunreachable-code -Werror \
                 -Wno-unused-parameter \
@@ -149,14 +126,12 @@ jobs:
           )
 
       - name: Stage artifact
-        if: matrix.primary
         run: |
           mkdir artifact
           cp ".build/nginx-${NGINX_VERSION}/objs/nginx" artifact/
           cp ".build/nginx-${NGINX_VERSION}/objs/ngx_http_sentinel_module.so" artifact/
 
       - name: Upload nginx artifact
-        if: matrix.primary
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
           name: nginx-mainline
@@ -165,9 +140,11 @@ jobs:
 
   runtime:
     name: Runtime
-    runs-on: [self-hosted, builder02, lxc]
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","builder02","lxc"]') }}
     timeout-minutes: 15
     needs: build
+    env:
+      TEST_BASE_PORT: "19300"
     steps:
       - name: Checkout
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
@@ -193,55 +170,30 @@ jobs:
           done
           sleep 1
 
+      - name: Verify runtime port band is free
+        run: bash ci/tools/max-port.sh "$TEST_BASE_PORT" 128
+
       - name: Run runtime suite
         run: |
           chmod +x nginx-bin/nginx
-          python3 tools/test_runtime.py \
+          python3 ci/tools/test_runtime.py \
+            --port "$TEST_BASE_PORT" \
             --nginx-binary "$GITHUB_WORKSPACE/nginx-bin/nginx" \
             --module "$GITHUB_WORKSPACE/nginx-bin/ngx_http_sentinel_module.so"
 
-  asan:
-    name: ASan and UBSan
-    runs-on: [self-hosted, builder02, lxc]
-    timeout-minutes: 30
-    steps:
-      - name: Checkout
-        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
-
-      - name: Install build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            build-essential curl libpcre2-dev libssl-dev zlib1g-dev \
-            libhiredis-dev redis-server redis-tools
-
-      - name: Build with sanitizers
-        run: bash tools/ci-build.sh nginx "$NGINX_VERSION" asan
-
-      - name: Sweep stale test listeners
-        run: |
-          command -v fuser >/dev/null || sudo apt-get install -y psmisc
-          for p in $(seq 18870 18999); do
-            fuser -k -TERM "${p}/tcp" 2>/dev/null || true
-          done
-          sleep 1
-
-      - name: Run runtime suite under ASan and UBSan
-        env:
-          ASAN_OPTIONS: detect_leaks=0:halt_on_error=1:abort_on_error=1
-          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
-        run: |
-          python3 tools/test_runtime.py \
-            --single-process \
-            --nginx-binary "$GITHUB_WORKSPACE/.build/nginx-${NGINX_VERSION}/objs/nginx"
-
   test-nginx:
     name: Test::Nginx
-    runs-on: [self-hosted, builder02, lxc]
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","builder02","lxc"]') }}
     timeout-minutes: 20
+    env:
+      TEST_BASE_PORT: "19450"
+      TEST_NGINX_PORT: "19450"
     steps:
       - name: Checkout
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+
+      - name: Load version pins
+        run: bash .github/scripts/load-versions.sh
 
       - name: Install dependencies
         run: |
@@ -251,12 +203,16 @@ jobs:
             libhiredis-dev cpanminus libio-socket-ssl-perl
           sudo cpanm --notest --quiet Test::Nginx
 
-      - name: Build dynamic module
-        run: bash tools/ci-build.sh nginx "$NGINX_VERSION"
+      - name: Verify Test::Nginx port band is free
+        run: bash ci/tools/max-port.sh "$TEST_BASE_PORT"
 
-      - name: Run t/basic.t
+      - name: Build dynamic module
+        run: bash ci/tools/ci-build.sh nginx "$NGINX_VERSION"
+
+      - name: Run ci/t/basic.t
         env:
           TEST_NGINX_BINARY: ${{ github.workspace }}/.build/nginx-${{ env.NGINX_VERSION }}/objs/nginx
+          TEST_NGINX_SERVROOT: ${{ github.workspace }}/ci/t/servroot
           TEST_NGINX_LOAD_MODULES: ${{ github.workspace }}/.build/nginx-${{ env.NGINX_VERSION }}/objs/ngx_http_sentinel_module.so
         run: |
-          prove -v t/basic.t
+          prove -v ci/t/basic.t

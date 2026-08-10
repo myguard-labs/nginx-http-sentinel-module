@@ -14,6 +14,15 @@
 #include <ngx_http.h>
 #include <openssl/sha.h>
 
+/* Angie keeps a wrapper around each location-tree entry; nginx stores the
+ * core location configuration directly. Keep that ABI difference at one
+ * boundary so the tree walkers below never cast incompatible pointers. */
+#ifdef ANGIE_VERSION
+#define SENTINEL_TREE_LOC_CONF(entry)  ((entry)->conf)
+#else
+#define SENTINEL_TREE_LOC_CONF(entry)  (entry)
+#endif
+
 /* -------------------------------------------------------------------------
  * Constants
  * ---------------------------------------------------------------------- */

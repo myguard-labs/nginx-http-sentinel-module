@@ -24,7 +24,7 @@
  *   stubs for all nginx types the function touches and include the .c directly.
  *   SHA256 is provided by -lssl (linked in build.sh).
  *
- * Build: see fuzz/build.sh
+ * Build: see ci/fuzz/build.sh
  */
 
 #include <stdint.h>
@@ -135,7 +135,7 @@ typedef struct {
  * ---------------------------------------------------------------------- */
 
 #define SENTINEL_H
-#include "../src/sentinel_ja4h.c"
+#include "../../src/sentinel_ja4h.c"
 
 /* -------------------------------------------------------------------------
  * Fuzzer helpers.

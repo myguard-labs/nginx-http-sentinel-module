@@ -2,7 +2,7 @@
 # `--- more_headers`, NOT a raw `--- request eval "GET ... Host: ..."` — the raw
 # form duplicates Host, which the sentinel header-anomaly signal flags (dup-Host),
 # inflating $sentinel_score and flipping verdict to challenge. The dynamic module
-# is loaded via the TEST_NGINX_LOAD_MODULES env var (set by tools/ci-build.sh).
+# is loaded via the TEST_NGINX_LOAD_MODULES env var (set by ci/tools/ci-build.sh).
 use Test::Nginx::Socket 'no_plan';
 
 repeat_each(1);
