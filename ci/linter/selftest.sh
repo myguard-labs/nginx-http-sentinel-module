@@ -224,7 +224,8 @@ policy_ 0 schedule-only-runner-labels-ok runners
 # newline committed clean past the hooks whose only job is those two things.
 # .githooks/pre-commit therefore has to invoke pre-commit itself.
 case_ 0 "the commit hook invokes the pre-commit-config hooks" \
-    grep -q '^ *pre-commit run' .githooks/pre-commit
+    grep -Eq '^ *([^[:space:]]+=[^[:space:]]+[[:space:]]+)*pre-commit run' \
+        .githooks/pre-commit
 
 # run-all.sh dispatches by glob, so a checker that is not executable, or is
 # named outside the lint-*.sh pattern, is silently not run.
