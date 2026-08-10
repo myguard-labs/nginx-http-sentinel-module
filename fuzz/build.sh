@@ -30,8 +30,12 @@ fi
 # --- Locate nginx source headers. ------------------------------------------
 # Accept NGINX_VERSION from the environment or auto-detect from .build/.
 if [ -z "${NGINX_VERSION:-}" ]; then
-    NGINX_VERSION=$(ls "$REPO_ROOT/.build/" 2>/dev/null \
-        | grep '^nginx-' | grep -v '\.tar' | sed 's/^nginx-//' | sort -V | tail -1)
+    NGINX_VERSION=$(
+        for nginx_dir in "$REPO_ROOT"/.build/nginx-*; do
+            [ -d "$nginx_dir" ] || continue
+            basename "$nginx_dir" | sed 's/^nginx-//'
+        done | sort -V | tail -1
+    )
 fi
 if [ -z "$NGINX_VERSION" ]; then
     echo "ERROR: could not determine NGINX_VERSION; run tools/ci-build.sh first" >&2
@@ -77,7 +81,8 @@ echo "==> Building fuzz_botua ..."
 "$CC" $COMMON_CFLAGS \
     -I "$REPO_ROOT/src" \
     -o "$BIN_DIR/fuzz_botua" \
-    "$REPO_ROOT/fuzz/fuzz_botua.c"
+    "$REPO_ROOT/fuzz/fuzz_botua.c" \
+    "$REPO_ROOT/src/sentinel_scan.c"
 echo "    OK: $BIN_DIR/fuzz_botua"
 
 # --- Build fuzz_ja4h_canon (JA4H canonical-string builder). ----------------
