@@ -1,9 +1,24 @@
 # sync-sha: ec3ddfc79cf5d56de3b7f8faec7b1a539acb1fbcc2d33a4e9ca1c7c51fcc2af5
 name: CI
 
-# Single pull-request entry point. During the adoption proof this temporarily
-# coexists with each member's own pull_request trigger, so every member is
-# expected to run twice before the standalone triggers are removed.
+# Single pull-request entry point and measured three-lane map.
+#
+# Source: run 31389208320, 2026-08-10. Re-derive with:
+#   gh run view 31389208320 --json jobs --jq \
+#     '.jobs[] | [.name,(((.completedAt|fromdate)-(.startedAt|fromdate))|tostring)+"s",.startedAt,.completedAt] | @tsv'
+# Six registered ci-ephemeral slots were active; /proc/loadavg was 1.45 when
+# the table was recorded. Hosted Lint and CodeQL are deliberately unlaned.
+#
+# Lane A: Fuzzing 456s (longest-job budget; nothing chained behind it).
+# Lane B: Security Scanners 261s -> Build&Test 148s = 409s (47s headroom).
+# Lane C: A/UBSan 177s -> Valgrind 168s = 345s (111s headroom).
+#
+# Build&Test is elapsed workflow time: its internal Validation/Build/Test::Nginx
+# jobs fan out, then Runtime follows Build. At the lane-B handoff the observed
+# peak is five owned slots (Fuzzing + Valgrind + three Build&Test jobs), within
+# the six-slot pool. Follow-ups use !cancelled() so an unrelated failure or
+# skip in the lane head does not suppress them. Any lane change must update
+# this measurement comment in the same commit.
 
 on:
   pull_request:
@@ -20,6 +35,8 @@ permissions:
 jobs:
   build-test:
     name: Build&Test
+    needs: security-scanners
+    if: ${{ !cancelled() }}
     permissions:
       contents: read
     uses: ./.github/workflows/build-test.yml
@@ -44,14 +61,22 @@ jobs:
 
   valgrind:
     name: Valgrind
+    needs: asan
+    if: ${{ !cancelled() }}
     permissions:
       contents: read
     uses: ./.github/workflows/valgrind.yml
+
+  lint:
+    name: Lint
+    permissions:
+      contents: read
+    uses: ./.github/workflows/lint.yml
 
   codeql:
     name: CodeQL
     permissions:
       contents: read
-      security-events: write
-      actions: read
+      security-events: write  # CodeQL uploads SARIF to code scanning.
+      actions: read           # CodeQL reads workflow metadata for analysis.
     uses: ./.github/workflows/codeql.yml

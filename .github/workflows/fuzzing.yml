@@ -14,8 +14,6 @@ env:
 
 on:
   workflow_call: {}
-  push:
-    branches: [master]
   workflow_dispatch: {}
 
 concurrency:
@@ -33,6 +31,8 @@ jobs:
     steps:
       - name: Checkout module
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          persist-credentials: false
 
       - name: Load version pins
         run: bash .github/scripts/load-versions.sh
@@ -44,11 +44,29 @@ jobs:
             build-essential clang curl libpcre2-dev libssl-dev zlib1g-dev \
             libhiredis-dev
 
-      - name: Fetch + configure nginx source (fuzz build needs headers)
+      - name: Restore module-build caches
+        uses: ./.github/actions/build-cache
+        with:
+          mode: module
+          nginx-version: ${{ env.NGINX_VERSION }}
+      - name: Build pinned nginx headers
         run: bash ci/tools/ci-build.sh nginx "$NGINX_VERSION" module
 
       - name: Build fuzz targets
         run: bash ci/fuzz/build.sh
+
+      - name: Replay recorded crashes
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for target_dir in ci/fuzz/regressions/fuzz_*; do
+            [ -d "$target_dir" ] || continue
+            target="ci/fuzz/$(basename "$target_dir")"
+            for reproducer in "$target_dir"/*; do
+              echo "replay: $target $reproducer"
+              "$target" -runs=1 "$reproducer"
+            done
+          done
 
       - name: Run each target 120s
         run: |

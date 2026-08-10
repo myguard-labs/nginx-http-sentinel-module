@@ -14,8 +14,6 @@ env:
 
 on:
   workflow_call: {}
-  push:
-    branches: [master]
   workflow_dispatch: {}
 
 concurrency:
@@ -33,6 +31,8 @@ jobs:
     steps:
       - name: Checkout module
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          persist-credentials: false
       - name: Load version pins
         run: bash .github/scripts/load-versions.sh
       - name: Install dependencies
@@ -43,13 +43,18 @@ jobs:
           # semgrep: isolate via pipx (PEP 668 blocks a bare pip3 install into
           # the system Python on the Ubuntu 24.04 self-hosted runner).
           if command -v pipx >/dev/null; then
-            pipx install --quiet semgrep
+            pipx install --quiet 'semgrep==1.169.0'
             echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           else
-            pip3 install --quiet --user --break-system-packages semgrep
+            pip3 install --quiet --user --break-system-packages 'semgrep==1.169.0'
             echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           fi
-      - name: Generate pinned nginx build headers (for clang-tidy)
+      - name: Restore module-build caches
+        uses: ./.github/actions/build-cache
+        with:
+          mode: module
+          nginx-version: ${{ env.NGINX_VERSION }}
+      - name: Build pinned nginx headers
         run: bash ci/tools/ci-build.sh nginx "$NGINX_VERSION" module
       - name: flawfinder (gate on >=4)
         run: |
@@ -64,7 +69,7 @@ jobs:
       - name: clang-tidy (cert-*, security.*)
         run: |
           set -euo pipefail
-          N="$GITHUB_WORKSPACE/.build/nginx-${NGINX_VERSION}"
+          N="$GITHUB_WORKSPACE/.build/nginx-${NGINX_VERSION}-module"
           INCLUDES="-I$N/src/core -I$N/src/event -I$N/src/event/modules \
             -I$N/src/os/unix -I$N/objs -I$N/src/http -I$N/src/http/modules \
             -I$N/src/http/v2 -I$GITHUB_WORKSPACE/src -I/usr/include"
@@ -80,8 +85,17 @@ jobs:
           exit "$status"
       - name: semgrep
         run: |
+          set -euo pipefail
+          # Full report first; INFO remains visible in the uploaded artifact.
           semgrep scan --config p/c --config p/security-audit \
+            --jobs=1 --metrics=off \
             "$GITHUB_WORKSPACE/src/" 2>&1 | tee semgrep.log || true
+          # Gate at the same WARNING floor and with the same load-stable flags
+          # as ci/linter/lint-c.sh. Fatal scanner errors also fail this step.
+          semgrep scan --config p/c --config p/security-audit \
+            --severity=WARNING --severity=ERROR --error \
+            --jobs=1 --metrics=off \
+            "$GITHUB_WORKSPACE/src/" 2>&1 | tee -a semgrep.log
       - name: Upload reports
         if: always()
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5

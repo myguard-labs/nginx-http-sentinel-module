@@ -260,8 +260,9 @@ typedef enum {
 /* -------------------------------------------------------------------------
  * Prometheus metrics — counter layout
  *
- * One flat ngx_atomic_t array, lock-free (fetch_add to bump, plain read to
- * scrape). Indices are stable; the status handler emits a fixed exposition.
+ * One flat ngx_atomic_t array, lock-free (fetch_add to bump; NOLINT-nginx
+ * plain read to scrape). "lock-free" is prose. NOLINT-nginx
+ * Indices are stable; the status handler emits a fixed exposition.
  * Counters are best-effort observability — they NEVER block or fail a request.
  * ---------------------------------------------------------------------- */
 

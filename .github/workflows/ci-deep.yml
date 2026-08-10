@@ -95,10 +95,37 @@ jobs:
       - name: Verify compatibility port band is free
         run: bash ci/tools/max-port.sh "$TEST_BASE_PORT"
 
+      - name: Restore build caches
+        uses: ./.github/actions/build-cache
+        with:
+          mode: debug
+          flavor: ${{ matrix.flavor }}
+          nginx-version: ${{ env.MATRIX_VERSION }}
+
       - name: Build server and run Test::Nginx
         env:
           MATRIX_FLAVOR: ${{ matrix.flavor }}
-        run: bash ci/tools/ci-build.sh "$MATRIX_FLAVOR" "$MATRIX_VERSION" debug
+        run: |
+          set -euo pipefail
+          bash ci/tools/ci-build.sh "$MATRIX_FLAVOR" "$MATRIX_VERSION" debug
+          build=".build/${MATRIX_FLAVOR}-${MATRIX_VERSION}-debug/objs"
+          case "$MATRIX_FLAVOR" in
+            angie) server="$build/angie" ;;
+            *) server="$build/nginx" ;;
+          esac
+          test -x "$server"
+          test -f "$build/ngx_http_sentinel_module.so"
+          echo "SERVER_BIN=$GITHUB_WORKSPACE/$server" >> "$GITHUB_ENV"
+          echo "MODULE_SO=$GITHUB_WORKSPACE/$build/ngx_http_sentinel_module.so" >> "$GITHUB_ENV"
+
+      - name: Run ci/t/
+        env:
+          TEST_NGINX_BINARY: ${{ env.SERVER_BIN }}
+          TEST_NGINX_LOAD_MODULES: ${{ env.MODULE_SO }}
+          TEST_NGINX_TIMEOUT: "20"
+          TEST_NGINX_PORT: ${{ env.TEST_BASE_PORT }}
+          TEST_NGINX_SERVROOT: ${{ github.workspace }}/ci/t/servroot
+        run: PATH="$(dirname "$TEST_NGINX_BINARY"):$PATH" prove -v ci/t/
 
   fuzz:
     name: Fuzz (all targets, long)
@@ -107,6 +134,8 @@ jobs:
     steps:
       - name: Checkout module
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          persist-credentials: false
 
       - name: Load version pins
         run: bash .github/scripts/load-versions.sh
@@ -119,14 +148,31 @@ jobs:
             libhiredis-dev
 
       - name: Select fuzz duration
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          DISPATCH_FUZZ_SECONDS: ${{ github.event.inputs.fuzz_seconds }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "FUZZ_SECS=${{ github.event.inputs.fuzz_seconds }}" >> "$GITHUB_ENV"
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            printf '%s' "$DISPATCH_FUZZ_SECONDS" | grep -qE '^[0-9]{1,5}$' || {
+              echo "fuzz_seconds must be 1-5 decimal digits" >&2
+              exit 1
+            }
+            [ "$DISPATCH_FUZZ_SECONDS" -ge 1 ] && [ "$DISPATCH_FUZZ_SECONDS" -le 86400 ] || {
+              echo "fuzz_seconds must be in 1..86400" >&2
+              exit 1
+            }
+            echo "FUZZ_SECS=$DISPATCH_FUZZ_SECONDS" >> "$GITHUB_ENV"
           else
             echo "FUZZ_SECS=3600" >> "$GITHUB_ENV"
           fi
 
       - name: Fetch + configure nginx source (fuzz build needs headers)
+        uses: ./.github/actions/build-cache
+        with:
+          mode: module
+          nginx-version: ${{ env.NGINX_VERSION }}
+      - name: Build pinned nginx headers
         run: bash ci/tools/ci-build.sh nginx "$NGINX_VERSION" module
 
       - name: Build fuzz targets
@@ -179,12 +225,15 @@ jobs:
         env:
           DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
           DISCORD_CHANNEL_BUILDS: ${{ secrets.DISCORD_CHANNEL_BUILDS }}
+          REPOSITORY: ${{ github.repository }}
+          SERVER_URL: ${{ github.server_url }}
+          RUN_ID: ${{ github.run_id }}
         run: |
           [ -n "$DISCORD_BOT_TOKEN" ] || exit 0
           curl -fsS -X POST -H "Authorization: Bot $DISCORD_BOT_TOKEN" \
             -H "Content-Type: application/json" \
             "https://discord.com/api/v10/channels/$DISCORD_CHANNEL_BUILDS/messages" \
-            -d "{\"content\":\"🔴 ${{ github.repository }} — CI Deep / fuzz FAILED. ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\"}" || true
+            -d "{\"content\":\"🔴 $REPOSITORY — CI Deep / fuzz FAILED. $SERVER_URL/$REPOSITORY/actions/runs/$RUN_ID\"}" || true
 
   memcheck:
     name: Valgrind Memcheck soak
@@ -195,6 +244,8 @@ jobs:
     steps:
       - name: Checkout module
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          persist-credentials: false
       - name: Load version pins
         run: bash .github/scripts/load-versions.sh
       - name: Install dependencies
@@ -205,6 +256,11 @@ jobs:
             libhiredis-dev valgrind
       - name: Verify memcheck port band is free
         run: bash ci/tools/max-port.sh "$TEST_BASE_PORT"
+      - name: Restore build caches
+        uses: ./.github/actions/build-cache
+        with:
+          mode: debug
+          nginx-version: ${{ env.NGINX_VERSION }}
       - name: Build debug nginx + module
         run: bash ci/tools/ci-build.sh nginx "$NGINX_VERSION" debug
       - name: Memcheck soak (600s @ 4 conc, WITH suppressions)
@@ -212,18 +268,21 @@ jobs:
           USE_VALGRIND: "1"
         run: |
           bash ci/tools/soak.sh \
-            "$GITHUB_WORKSPACE/.build/nginx-${NGINX_VERSION}/objs/nginx" 600 4
+            "$GITHUB_WORKSPACE/.build/nginx-${NGINX_VERSION}-debug/objs/nginx" 600 4
       - name: Notify Discord on failure
         if: failure() && github.event_name == 'schedule'
         env:
           DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
           DISCORD_CHANNEL_BUILDS: ${{ secrets.DISCORD_CHANNEL_BUILDS }}
+          REPOSITORY: ${{ github.repository }}
+          SERVER_URL: ${{ github.server_url }}
+          RUN_ID: ${{ github.run_id }}
         run: |
           [ -n "$DISCORD_BOT_TOKEN" ] || exit 0
           curl -fsS -X POST -H "Authorization: Bot $DISCORD_BOT_TOKEN" \
             -H "Content-Type: application/json" \
             "https://discord.com/api/v10/channels/$DISCORD_CHANNEL_BUILDS/messages" \
-            -d "{\"content\":\"🔴 ${{ github.repository }} — CI Deep / memcheck FAILED. ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\"}" || true
+            -d "{\"content\":\"🔴 $REPOSITORY — CI Deep / memcheck FAILED. $SERVER_URL/$REPOSITORY/actions/runs/$RUN_ID\"}" || true
 
   helgrind:
     name: Valgrind Helgrind soak
@@ -234,6 +293,8 @@ jobs:
     steps:
       - name: Checkout module
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          persist-credentials: false
       - name: Load version pins
         run: bash .github/scripts/load-versions.sh
       - name: Install dependencies
@@ -244,6 +305,11 @@ jobs:
             libhiredis-dev valgrind
       - name: Verify helgrind port band is free
         run: bash ci/tools/max-port.sh "$TEST_BASE_PORT"
+      - name: Restore build caches
+        uses: ./.github/actions/build-cache
+        with:
+          mode: debug
+          nginx-version: ${{ env.NGINX_VERSION }}
       - name: Build debug nginx + module
         run: bash ci/tools/ci-build.sh nginx "$NGINX_VERSION" debug
       - name: Helgrind soak (600s @ 4 conc, --error-exitcode=99, WITH suppressions)
@@ -251,18 +317,21 @@ jobs:
           USE_HELGRIND: "1"
         run: |
           bash ci/tools/soak.sh \
-            "$GITHUB_WORKSPACE/.build/nginx-${NGINX_VERSION}/objs/nginx" 600 4
+            "$GITHUB_WORKSPACE/.build/nginx-${NGINX_VERSION}-debug/objs/nginx" 600 4
       - name: Notify Discord on failure
         if: failure() && github.event_name == 'schedule'
         env:
           DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
           DISCORD_CHANNEL_BUILDS: ${{ secrets.DISCORD_CHANNEL_BUILDS }}
+          REPOSITORY: ${{ github.repository }}
+          SERVER_URL: ${{ github.server_url }}
+          RUN_ID: ${{ github.run_id }}
         run: |
           [ -n "$DISCORD_BOT_TOKEN" ] || exit 0
           curl -fsS -X POST -H "Authorization: Bot $DISCORD_BOT_TOKEN" \
             -H "Content-Type: application/json" \
             "https://discord.com/api/v10/channels/$DISCORD_CHANNEL_BUILDS/messages" \
-            -d "{\"content\":\"🔴 ${{ github.repository }} — CI Deep / helgrind FAILED. ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\"}" || true
+            -d "{\"content\":\"🔴 $REPOSITORY — CI Deep / helgrind FAILED. $SERVER_URL/$REPOSITORY/actions/runs/$RUN_ID\"}" || true
 
   scanners:
     name: Security scanners
@@ -271,6 +340,8 @@ jobs:
     steps:
       - name: Checkout module
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          persist-credentials: false
       - name: Load version pins
         run: bash .github/scripts/load-versions.sh
       - name: Install dependencies
@@ -288,6 +359,11 @@ jobs:
             echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           fi
       - name: Generate pinned nginx build headers (for clang-tidy)
+        uses: ./.github/actions/build-cache
+        with:
+          mode: module
+          nginx-version: ${{ env.NGINX_VERSION }}
+      - name: Build pinned nginx headers
         run: bash ci/tools/ci-build.sh nginx "$NGINX_VERSION" module
       - name: flawfinder (gate on >=4)
         run: |
@@ -302,7 +378,7 @@ jobs:
       - name: clang-tidy (cert-*, security.*)
         run: |
           set -euo pipefail
-          N="$GITHUB_WORKSPACE/.build/nginx-${NGINX_VERSION}"
+          N="$GITHUB_WORKSPACE/.build/nginx-${NGINX_VERSION}-module"
           INCLUDES="-I$N/src/core -I$N/src/event -I$N/src/event/modules \
             -I$N/src/os/unix -I$N/objs -I$N/src/http -I$N/src/http/modules \
             -I$N/src/http/v2 -I$GITHUB_WORKSPACE/src -I/usr/include"
@@ -330,3 +406,39 @@ jobs:
             ${{ github.workspace }}/clang-tidy.log
             ${{ github.workspace }}/semgrep.log
           retention-days: 14
+
+  coverage:
+    name: Coverage report
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","builder02","lxc"]') }}
+    timeout-minutes: 60
+    env:
+      TEST_BASE_PORT: "20200"
+    steps:
+      - name: Checkout module
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          persist-credentials: false
+      - name: Load version pins
+        run: bash .github/scripts/load-versions.sh
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential curl libpcre2-dev libssl-dev zlib1g-dev \
+            libhiredis-dev cpanminus libio-socket-ssl-perl gcovr
+          sudo cpanm --notest --quiet Test::Nginx
+      - name: Verify coverage port band is free
+        run: bash ci/tools/max-port.sh "$TEST_BASE_PORT"
+      - name: Restore coverage-build caches
+        uses: ./.github/actions/build-cache
+        with:
+          mode: coverage
+          nginx-version: ${{ env.NGINX_VERSION }}
+      - name: Build instrumented, run suites, and report
+        run: bash ci/tools/coverage.sh "$NGINX_VERSION"
+      - name: Upload coverage report
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: coverage-report
+          path: .build/coverage
+          if-no-files-found: error

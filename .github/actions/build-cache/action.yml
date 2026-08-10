@@ -8,7 +8,7 @@ description: >-
 
 inputs:
   mode:
-    description: "Build mode: debug | asan | module. MUST match the ci-build.sh arg."
+    description: "Build mode: debug | asan | module | coverage. MUST match the ci-build.sh arg."
     required: true
   nginx-version:
     description: "source version, e.g. 1.31.1 (nginx) or 1.12.0 (angie)"

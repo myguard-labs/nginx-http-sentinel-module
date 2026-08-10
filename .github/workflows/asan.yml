@@ -86,7 +86,7 @@ jobs:
           python3 ci/tools/test_runtime.py \
             --single-process \
             --port "$TEST_BASE_PORT" \
-            --nginx-binary "$GITHUB_WORKSPACE/.build/nginx-${NGINX_VERSION}/objs/nginx"
+            --nginx-binary "$GITHUB_WORKSPACE/.build/nginx-${NGINX_VERSION}-asan/objs/nginx"
 
       # soak.sh asserts it saw >=1 block AND >=1 pass, so a green result proves
       # the module actually ran under the sanitizer -- not merely that nothing
@@ -98,4 +98,4 @@ jobs:
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
         run: |
           bash ci/tools/soak.sh \
-            "$GITHUB_WORKSPACE/.build/nginx-${NGINX_VERSION}/objs/nginx" 60 4
+            "$GITHUB_WORKSPACE/.build/nginx-${NGINX_VERSION}-asan/objs/nginx" 60 4
