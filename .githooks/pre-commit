@@ -61,14 +61,36 @@ if [ -f "$ROOT/.pre-commit-config.yaml" ]; then
              "installed -- pipx install pre-commit" >&2
         exit 2
     fi
+    if ! command -v gitleaks >/dev/null 2>&1; then
+        echo "pre-commit: gitleaks is not installed -- run" \
+             "ci/linter/install-linters.sh" >&2
+        exit 2
+    fi
     # No `pre-commit install` needed and none is wanted: that command writes to
     # .git/hooks/, which core.hooksPath has already taken out of the picture.
-    pre-commit run --hook-stage pre-commit
-    rc=$?
-    if [ "$rc" -ne 0 ]; then
+    # gitleaks' staged-history startup is the one-file critical path (~1.8s).
+    # Run it beside the remaining framework hooks, which have disjoint reads;
+    # keep output buffered so failures remain attributable and deterministic.
+    leak_log=$(mktemp)
+    trap 'rm -f "$leak_log"' EXIT
+    gitleaks git --staged --no-banner --redact >"$leak_log" 2>&1 &
+    leak_pid=$!
+    skip="${SKIP:+$SKIP,}gitleaks"
+    SKIP="$skip" pre-commit run --hook-stage pre-commit
+    framework_rc=$?
+    wait "$leak_pid"
+    leak_rc=$?
+    if [ "$leak_rc" -eq 0 ]; then
+        echo "gitleaks (staged patch)...................................................Passed"
+    else
+        echo "gitleaks (staged patch)...................................................Failed"
+        cat "$leak_log"
+    fi
+    if [ "$framework_rc" -ne 0 ] || [ "$leak_rc" -ne 0 ]; then
         echo "pre-commit: .pre-commit-config.yaml hooks failed -- fix, or commit" \
              "with --no-verify. Fixer hooks may have rewritten files; re-stage." >&2
-        exit "$rc"
+        [ "$framework_rc" -ne 0 ] && exit "$framework_rc"
+        exit "$leak_rc"
     fi
 fi
 

@@ -177,6 +177,18 @@ across six back-to-back attempts — the run-to-run spread is wider than the
 entire improvement, so a busy-box A/B measures the neighbours, not the change.
 Check `/proc/loadavg` first.
 
+Sentinel adoption measurement (2026-08-10): one Markdown file took 2.97s at
+load 5.74 before parallelising the already-staged gitleaks read with the other
+pre-commit-framework hooks, and 2.17s at load 2.00 afterwards. Gitleaks alone
+was 2.65s through the framework and is already scoped to the staged patch; it
+was kept rather than weakened to buy a cosmetic sub-two-second number.
+
+The target arrived with 204 distinct over-80-column C line shapes. Reflowing
+them in the CI-adoption diff would obscure functional changes, so
+`nginx-width-baseline.tsv` enumerates each exact path/content hash and count.
+The width rule remains live: new text, a new path, or an extra duplicate fails;
+delete baseline entries as those legacy lines are reformatted.
+
 Two changes, only one of which is really about speed:
 
 - **`semgrep --metrics=off`.** The end-of-scan POST to semgrep.dev was 2.76s of
