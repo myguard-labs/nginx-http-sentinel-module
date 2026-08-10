@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import atexit
+import concurrent.futures
 import http.client
 import os
 import pathlib
@@ -20,7 +21,6 @@ import threading
 import time
 import urllib.error
 import urllib.request
-
 
 # A test that raises before stop() would orphan every child we spawned:
 # an nginx master keeps listening on its test port, which collides with
@@ -64,6 +64,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--module")
     parser.add_argument("--runner", default="")
     parser.add_argument("--single-process", action="store_true")
+    parser.add_argument("--controls-only", action="store_true",
+                        help="run only baseline/concurrency/reload controls")
     parser.add_argument("--port", type=int, default=18881)
     return parser.parse_args()
 
@@ -416,6 +418,13 @@ http {{
             sentinel_threshold challenge=0 tarpit=0 block=1;
         }}
 
+        # Dedicated concurrency control, separate from the baseline mutation.
+        location = /concurrent-block {{
+            sentinel on;
+            sentinel_mode enforce;
+            sentinel_threshold challenge=0 tarpit=0 block=1;
+        }}
+
         # Same, but block_status 444 -> connection dropped (empty reply).
         location = /block-close {{
             sentinel on;
@@ -697,7 +706,8 @@ class Nginx:
         # Static targets for the tarpit/shadow/cs locations (served in the
         # CONTENT phase so PREACCESS — and the sentinel handler — runs).
         for name in ("tarpit", "tarpit-life", "tarpit-maze", "tarpit-shadow", "cs",
-                     "block", "block-close", "block-shadow", "block-ttl",
+                     "block", "concurrent-block", "block-close", "block-shadow",
+                     "block-ttl",
                      "route-strict", "route-lax", "pow", "cs-sink",
                      "redis-block", "redis-pull"):
             (html / name).write_text("ok\n", encoding="ascii")
@@ -767,6 +777,24 @@ class Nginx:
                       if self.output_path.exists() else "")
             raise RuntimeError(f"nginx exited with {rc}:\n{output}")
 
+    def reload(self) -> None:
+        """Reload through the real master and observe a replacement worker."""
+        error_log = self.root / "logs" / "error.log"
+        before = count_log_matches(error_log, r"start worker process")
+        result = subprocess.run(
+            [str(self.binary), "-p", str(self.root),
+             "-c", str(self.root / "conf" / "nginx.conf"), "-s", "reload"],
+            text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=20,
+        )
+        if result.returncode != 0:
+            raise RuntimeError(f"nginx reload failed:\n{result.stdout}")
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            if count_log_matches(error_log, r"start worker process") > before:
+                return
+            time.sleep(0.02)
+        raise AssertionError("reload did not produce an observed replacement worker")
+
     def assert_clean_logs(self) -> None:
         paths = [self.output_path, self.root / "logs" / "error.log"]
         combined = "\n".join(
@@ -785,6 +813,61 @@ class Nginx:
 
 
 BOT_UA = "sqlmap/1.0"  # triggers bot signal -> score >= tarpit threshold
+
+
+def test_loaded_and_blocking(port: int) -> None:
+    """Baseline: a bot request is blocked before any allow-shaped assertion.
+
+    Mutation seen red 2026-08-10: omitting --module makes nginx config-test fail
+    on the sentinel directives before this request can pass vacuously.
+    """
+    expect_status(port, "/block", 403, extra_headers={"User-Agent": BOT_UA})
+    print("  R0 module-loaded-and-blocking: PASS")
+
+
+def test_concurrent_bot_requests(port: int) -> None:
+    """Exercise independent request decisions with 32 requests in flight.
+
+    Mutation seen red 2026-08-10: returning allow for SENTINEL_UA_BOT made all
+    32 results differ from the asserted 403 verdict.
+    """
+    with concurrent.futures.ThreadPoolExecutor(max_workers=16) as pool:
+        results = list(pool.map(
+            lambda _: fetch(port, "/concurrent-block", {"User-Agent": BOT_UA})[0],
+            range(32),
+        ))
+    wrong = [status for status in results if status != 403]
+    if wrong:
+        raise AssertionError(f"concurrent bot requests: {len(wrong)}/32 were not blocked")
+    print("  R1 concurrent-bot-requests: PASS")
+
+
+def test_reload_under_load(nginx: Nginx) -> None:
+    """Reload while clean traffic is in flight and assert every response.
+
+    Mutation seen red 2026-08-10: replacing reload() with process termination
+    produced connection failures in the request worker and failed this case.
+    """
+    statuses: list[int] = []
+    stop = threading.Event()
+
+    def traffic() -> None:
+        while not stop.is_set():
+            try:
+                statuses.append(fetch(nginx.port, "/shadow")[0])
+            except OSError:
+                statuses.append(0)
+
+    worker = threading.Thread(target=traffic)
+    worker.start()
+    try:
+        nginx.reload()
+    finally:
+        stop.set()
+        worker.join(timeout=5)
+    if not statuses or any(status != 200 for status in statuses):
+        raise AssertionError(f"reload traffic statuses were {statuses!r}")
+    print(f"  R2 reload-under-load: PASS ({len(statuses)} requests)")
 
 
 def open_slow_connection(port: int, path: str,
@@ -930,7 +1013,6 @@ def cs_verdict(root: pathlib.Path) -> str:
 
 def test_tarpit_bounds_parse(nginx: "Nginx") -> None:
     """T2.7 - out-of-range tarpit directives must be rejected at parse time."""
-    import copy, textwrap
 
     bad_configs = [
         ("sentinel_tarpit_delay 50", "delay 50ms below 100 lower bound"),
@@ -1066,7 +1148,7 @@ def test_shadow_never_tarpits(port: int) -> None:
     """T2.5 - shadow mode: response is immediate/normal; counter stays 0."""
     # A normal fetch with bot UA must succeed quickly (no drip).
     start = time.monotonic()
-    status, _, body = fetch(port, "/tarpit-shadow",
+    status, _, _body = fetch(port, "/tarpit-shadow",
                             extra_headers={"User-Agent": BOT_UA})
     elapsed = time.monotonic() - start
     if status != 200:
@@ -1099,10 +1181,6 @@ def test_tarpit_normal_complete(port: int, root: pathlib.Path) -> None:
 
     # Give nginx a moment to run pool cleanups.
     time.sleep(0.3)
-
-    # Check error log: counter should have reached 0.
-    error_log = root / "logs" / "error.log"
-    log_text = error_log.read_text(encoding="utf-8", errors="replace") if error_log.exists() else ""
 
     # Verify we got a 200 with some body bytes.
     if b"200" not in buf[:16] and b"HTTP" in buf[:8]:
@@ -1161,18 +1239,15 @@ def test_tarpit_lifetime_timeout(port: int) -> None:
 def test_tarpit_cap_flood(port: int, root: pathlib.Path,
                           cap: int = 4, flood: int = 20) -> None:
     """T2.1 - conn-cap enforced: at most `cap` tarpitted; rest get 444."""
-    sockets: list[socket.socket] = []
-    errors: list[str] = []
-
     def connect_one(results: list) -> None:
         try:
             # Use the long-lived location so all flood connections contend for
             # a slot simultaneously (the short /tarpit drip would free slots
             # before the flood peaks, masking the cap).
             s = open_slow_connection(port, "/tarpit-life")
-            status, head = read_response_head(s, timeout=3.0)
+            status, _head = read_response_head(s, timeout=3.0)
             results.append((status, s))
-        except Exception as exc:
+        except Exception:
             results.append((0, None))
 
     results: list = []
@@ -1189,7 +1264,7 @@ def test_tarpit_cap_flood(port: int, root: pathlib.Path,
     closed     = sum(1 for status, _ in results if status == 0)
 
     # Close all open sockets.
-    for status, s in results:
+    for _status, s in results:
         if s is not None:
             try:
                 s.close()
@@ -1204,7 +1279,7 @@ def test_tarpit_cap_flood(port: int, root: pathlib.Path,
         )
     if tarpitted == 0:
         raise AssertionError(
-            f"T2.1: no connections were tarpitted at all (tarpitted=0)"
+            "T2.1: no connections were tarpitted at all (tarpitted=0)"
         )
     print(f"  T2.1 cap-flood: PASS (cap={cap} flood={flood} "
           f"tarpitted={tarpitted} closed={closed})")
@@ -1324,7 +1399,7 @@ def test_metrics_status(port: int) -> None:
     except urllib.error.HTTPError as e:
         if e.code != 403:
             raise AssertionError(
-                f"TEST 21 metrics: expected 403 on bot /block; got {e.code}")
+                f"TEST 21 metrics: expected 403 on bot /block; got {e.code}") from e
 
     # 2. A clean request on /allow-test -> 200 (ALLOW verdict).
     req = urllib.request.Request(
@@ -1389,7 +1464,7 @@ def test_cs_sink(port: int, root: pathlib.Path) -> None:
     except urllib.error.HTTPError as e:
         if e.code != 403:
             raise AssertionError(
-                f"TEST 22 cs-sink: expected 403 on bot /cs-sink; got {e.code}")
+                f"TEST 22 cs-sink: expected 403 on bot /cs-sink; got {e.code}") from e
 
     sink = root / "logs" / "cs-sink.json"
     deadline = time.time() + 8
@@ -1602,6 +1677,27 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory(prefix="sentinel-ci-") as tmp:
         root = pathlib.Path(tmp)
+
+        # Isolated loaded-and-blocking control. A 403 feeds the module's shared
+        # errrate state, so running it inside the main instance would change
+        # the scores asserted below. Isolation keeps the control first without
+        # weakening either assertion.
+        baseline = Nginx(binary, module, root / "baseline", args.port + 10,
+                         args.runner, args.single_process)
+        baseline.write_config()
+        baseline.config_test()
+        try:
+            baseline.start()
+            test_loaded_and_blocking(args.port + 10)
+            test_concurrent_bot_requests(args.port + 10)
+            if args.single_process:
+                print("  R2 reload-under-load: SKIP (master_process off)")
+            else:
+                test_reload_under_load(baseline)
+        finally:
+            baseline.stop()
+        if args.controls_only:
+            return 0
 
         # Config-test only first (cap=4 for flood test).
         nginx = Nginx(binary, module, root / "server", args.port,
@@ -2090,8 +2186,8 @@ def main() -> int:
                 raise AssertionError(
                     f"TEST 17 fcrdns: known_good_ua must short-circuit to 0 "
                     f"while pending; got score={fc_score}")
-            print(f"  TEST 17 fcrdns: PASS "
-                  f"(verdict=pending, score=0, fail-open no-resolver)")
+            print("  TEST 17 fcrdns: PASS "
+                  "(verdict=pending, score=0, fail-open no-resolver)")
 
             # TEST 13: per-route policy — same bot UA, opposite verdicts in two
             # sibling locations (strict blocks, lax allows).
@@ -2434,7 +2530,7 @@ def main() -> int:
             time.sleep(2.5)   # let the worker connect to redis + first tick
 
             # --- PUSH: enforce-mode local block publishes the ban. ---
-            st, hdr, _ = fetch(port4, "/redis-block",
+            st, _hdr, _ = fetch(port4, "/redis-block",
                                extra_headers={"User-Agent": "sqlmap/1.0"})
             if st != 403:
                 raise AssertionError(
