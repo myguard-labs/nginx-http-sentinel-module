@@ -1,16 +1,16 @@
 /*
- * t/test_score.c — standalone unit tests for sentinel_score_compute() and
+ * ci/tests/unit/test_score.c — standalone unit tests for sentinel_score_compute() and
  *                  sentinel_score_to_verdict().
  *
  * Build and run (from the repo root):
  *
- *   cc -std=c99 -I src -o .build/test_score t/test_score.c && .build/test_score
+ *   cc -std=c99 -I src -o .build/test_score ci/tests/unit/test_score.c && .build/test_score
  *
  * This file does NOT link against nginx or OpenSSL.  It provides its own
  * minimal stubs for the nginx types used by sentinel.h / sentinel_score.c so
  * the pure-arithmetic score functions can be compiled and tested in isolation.
  *
- * The Test::Nginx harness (t/basic.t) is HTTP-based and cannot exercise pure C
+ * The Test::Nginx harness (ci/t/basic.t) is HTTP-based and cannot exercise pure C
  * functions directly, hence this separate driver.  ci-build.sh calls it via the
  * "unit" step after the module build.
  *
@@ -141,7 +141,7 @@ typedef struct {
  * ---------------------------------------------------------------------- */
 
 #define SENTINEL_H  /* skip real sentinel.h */
-#include "../src/sentinel_score.c"
+#include "../../../src/sentinel_score.c"
 
 /* -------------------------------------------------------------------------
  * Test harness

@@ -5,7 +5,7 @@
  * sentinel_scan.c -- request-independent byte scanners.
  *
  * This translation unit is linked unchanged into the nginx module and its
- * fuzz/unit consumers. It deliberately has no nginx request types, logging,
+ * fuzz and unit consumers. It deliberately has no nginx request types, logging,
  * allocation or I/O, so tests cannot drift behind a private implementation.
  */
 

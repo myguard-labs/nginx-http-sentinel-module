@@ -1,4 +1,4 @@
-# sync-sha: 7f7f73786572157adaa691e40f778279777c09dd8df1fb6fb1ff9d234cd842b5
+# sync-sha: ade5fa4d880429c5b3d063ce760a70bb4a084c3be559b84359cfdab2a0ab2305
 name: Build and Test
 
 env:
@@ -6,7 +6,7 @@ env:
   NGINX_VERSION: "1.31.1"
 
 on:
-  # dev intentionally excluded: dev uses LOCAL CI only (tools/ci-build.sh).
+  # dev intentionally excluded: dev uses LOCAL CI only (ci/tools/ci-build.sh).
   # Remote CI runs only on master (promotion) + manual dispatch.
   push:
     branches: [master]
@@ -37,15 +37,15 @@ jobs:
 
       - name: Validate scripts and source
         run: |
-          bash -n tools/ci-build.sh
-          shellcheck tools/ci-build.sh
-          python3 -m py_compile tools/test_runtime.py
+          bash -n ci/tools/ci-build.sh
+          shellcheck ci/tools/ci-build.sh
+          python3 -m py_compile ci/tools/test_runtime.py
           # Each stamped .github/ file carries a `# sync-sha:` of its own
           # content, so a `--list` diff against nginx-skeleton-module names
           # exactly which copies have drifted. The stamps are only worth
           # reading if they cannot go stale, hence this gate: edit a workflow
-          # without running tools/sync-stamp.sh and the PR goes red here.
-          bash tools/sync-stamp.sh --check
+          # without running ci/tools/sync-stamp.sh and the PR goes red here.
+          bash ci/tools/sync-stamp.sh --check
           cppcheck \
             --enable=warning,performance,portability \
             --error-exitcode=1 \
@@ -101,7 +101,7 @@ jobs:
         env:
           CC: ${{ matrix.cc }}
         run: |
-          bash tools/ci-build.sh "${{ matrix.flavor }}" "${{ matrix.version }}"
+          bash ci/tools/ci-build.sh "${{ matrix.flavor }}" "${{ matrix.version }}"
           build=".build/${{ matrix.flavor }}-${{ matrix.version }}/objs"
           test -f "$build/ngx_http_sentinel_module.so"
           ls "$build"/*nginx "$build"/*angie 2>/dev/null || true
@@ -196,7 +196,7 @@ jobs:
       - name: Run runtime suite
         run: |
           chmod +x nginx-bin/nginx
-          python3 tools/test_runtime.py \
+          python3 ci/tools/test_runtime.py \
             --nginx-binary "$GITHUB_WORKSPACE/nginx-bin/nginx" \
             --module "$GITHUB_WORKSPACE/nginx-bin/ngx_http_sentinel_module.so"
 
@@ -216,7 +216,7 @@ jobs:
             libhiredis-dev redis-server redis-tools
 
       - name: Build with sanitizers
-        run: bash tools/ci-build.sh nginx "$NGINX_VERSION" asan
+        run: bash ci/tools/ci-build.sh nginx "$NGINX_VERSION" asan
 
       - name: Sweep stale test listeners
         run: |
@@ -231,7 +231,7 @@ jobs:
           ASAN_OPTIONS: detect_leaks=0:halt_on_error=1:abort_on_error=1
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
         run: |
-          python3 tools/test_runtime.py \
+          python3 ci/tools/test_runtime.py \
             --single-process \
             --nginx-binary "$GITHUB_WORKSPACE/.build/nginx-${NGINX_VERSION}/objs/nginx"
 
@@ -252,11 +252,11 @@ jobs:
           sudo cpanm --notest --quiet Test::Nginx
 
       - name: Build dynamic module
-        run: bash tools/ci-build.sh nginx "$NGINX_VERSION"
+        run: bash ci/tools/ci-build.sh nginx "$NGINX_VERSION"
 
-      - name: Run t/basic.t
+      - name: Run ci/t/basic.t
         env:
           TEST_NGINX_BINARY: ${{ github.workspace }}/.build/nginx-${{ env.NGINX_VERSION }}/objs/nginx
           TEST_NGINX_LOAD_MODULES: ${{ github.workspace }}/.build/nginx-${{ env.NGINX_VERSION }}/objs/ngx_http_sentinel_module.so
         run: |
-          prove -v t/basic.t
+          prove -v ci/t/basic.t

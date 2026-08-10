@@ -730,7 +730,7 @@ Example PromQL: `rate(sentinel_verdict_total{v="block"}[5m])`
 ## Development
 
 Feature branch off `master` → PR to `master` → remote CI green → squash-merge.
-Build/test standalone: `bash tools/ci-build.sh`. Every PR/push runs build-test,
+Build/test standalone: `bash ci/tools/ci-build.sh`. Every PR/push runs build-test,
 security-scanners, fuzzing (120s/target regression) and valgrind (memcheck lite);
 the exhaustive fuzz + memcheck/helgrind soak (ci-deep) runs monthly (remote cron) and weekly (local cron).
 

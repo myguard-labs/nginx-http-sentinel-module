@@ -1,4 +1,4 @@
-# sync-sha: 3c344c08758d2e3b4ed0a549e5acf0bf92f9f64e13b23375d9374f2a5ff065ed
+# sync-sha: 3e4bdd530a93b15ff45caa524acecb54ee42d404358ad953c0b9abb88ba69898
 name: CI Deep
 
 # Exhaustive dynamic analysis — monthly cron + on-demand only, NEVER on PR.
@@ -11,12 +11,12 @@ name: CI Deep
 #
 # Jobs: fuzz (14400s/target, 3 targets) · memcheck soak · helgrind soak ·
 #       scanners.
-#   * memcheck AND helgrind run via tools/soak.sh (USE_VALGRIND / USE_HELGRIND),
-#     which passes --suppressions=tools/valgrind.supp and --error-exitcode=99
+#   * memcheck AND helgrind run via ci/tools/soak.sh (USE_VALGRIND / USE_HELGRIND),
+#     which passes --suppressions=ci/tools/valgrind.supp and --error-exitcode=99
 #     for BOTH tools — the drift-fix baseline for every module.
 #
-# The fuzz targets stub nginx types but fuzz/build.sh guards on an nginx source
-# tree under .build/, so we populate it via tools/ci-build.sh (module mode)
+# The fuzz targets stub nginx types but ci/fuzz/build.sh guards on an nginx source
+# tree under .build/, so we populate it via ci/tools/ci-build.sh (module mode)
 # BEFORE building the fuzz binaries.
 #
 # Action pins (keep in sync with build-test.yml header):
@@ -71,10 +71,10 @@ jobs:
           fi
 
       - name: Fetch + configure nginx source (fuzz build needs headers)
-        run: bash tools/ci-build.sh nginx "$NGINX_VERSION" module
+        run: bash ci/tools/ci-build.sh nginx "$NGINX_VERSION" module
 
       - name: Build fuzz targets
-        run: bash fuzz/build.sh
+        run: bash ci/fuzz/build.sh
 
       - name: Fuzz each target
         run: |
@@ -107,7 +107,7 @@ jobs:
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
           name: fuzz-deep-crashes
-          path: ${{ github.workspace }}/fuzz/crash-*
+          path: ${{ github.workspace }}/ci/fuzz/crash-*
           retention-days: 30
 
       - name: Upload minimized corpus
@@ -115,7 +115,7 @@ jobs:
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
           name: fuzz-corpus
-          path: ${{ github.workspace }}/fuzz/corpus-min
+          path: ${{ github.workspace }}/ci/fuzz/corpus-min
           retention-days: 30
 
       - name: Notify Discord on failure
@@ -144,12 +144,12 @@ jobs:
             build-essential clang curl libpcre2-dev libssl-dev zlib1g-dev \
             libhiredis-dev valgrind
       - name: Build debug nginx + module
-        run: bash tools/ci-build.sh nginx "$NGINX_VERSION" debug
+        run: bash ci/tools/ci-build.sh nginx "$NGINX_VERSION" debug
       - name: Memcheck soak (600s @ 4 conc, WITH suppressions)
         env:
           USE_VALGRIND: "1"
         run: |
-          bash tools/soak.sh \
+          bash ci/tools/soak.sh \
             "$GITHUB_WORKSPACE/.build/nginx-${NGINX_VERSION}/objs/nginx" 600 4
       - name: Notify Discord on failure
         if: failure() && github.event_name == 'schedule'
@@ -177,12 +177,12 @@ jobs:
             build-essential clang curl libpcre2-dev libssl-dev zlib1g-dev \
             libhiredis-dev valgrind
       - name: Build debug nginx + module
-        run: bash tools/ci-build.sh nginx "$NGINX_VERSION" debug
+        run: bash ci/tools/ci-build.sh nginx "$NGINX_VERSION" debug
       - name: Helgrind soak (600s @ 4 conc, --error-exitcode=99, WITH suppressions)
         env:
           USE_HELGRIND: "1"
         run: |
-          bash tools/soak.sh \
+          bash ci/tools/soak.sh \
             "$GITHUB_WORKSPACE/.build/nginx-${NGINX_VERSION}/objs/nginx" 600 4
       - name: Notify Discord on failure
         if: failure() && github.event_name == 'schedule'

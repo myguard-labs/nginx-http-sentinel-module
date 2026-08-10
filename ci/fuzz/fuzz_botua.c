@@ -12,7 +12,7 @@
  *   good_ua_substrings[] and bad_ua_substrings[].  The fuzzer feeds
  *   arbitrary bytes as the User-Agent value.
  *
- * Build: see fuzz/build.sh
+ * Build: see ci/fuzz/build.sh
  */
 
 #include <stdint.h>

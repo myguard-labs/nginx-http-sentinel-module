@@ -1,4 +1,4 @@
-# sync-sha: a00a8d8c98266e80edda4e7e9aabe9d49c7bdcb6f09996ee092874db02fe150c
+# sync-sha: 6d032e733a703a26f9f6bbb79d7c50c9c055fc97aa691f351a5338d450848c14
 name: Fuzzing
 
 # Fast fuzz regression gate on every PR/push — 120s per target on the sentinel
@@ -44,10 +44,10 @@ jobs:
             libhiredis-dev
 
       - name: Fetch + configure nginx source (fuzz build needs headers)
-        run: bash tools/ci-build.sh nginx "$NGINX_VERSION" module
+        run: bash ci/tools/ci-build.sh nginx "$NGINX_VERSION" module
 
       - name: Build fuzz targets
-        run: bash fuzz/build.sh
+        run: bash ci/fuzz/build.sh
 
       - name: Run each target 120s
         run: |
@@ -76,5 +76,5 @@ jobs:
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
           name: fuzz-fast-crashes
-          path: ${{ github.workspace }}/fuzz/crash-*
+          path: ${{ github.workspace }}/ci/fuzz/crash-*
           retention-days: 14

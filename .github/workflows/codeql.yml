@@ -1,4 +1,4 @@
-# sync-sha: 9fad8e7950c7d89b6112fceaadfc807f0664587c00a6d74fd7529215565975cf
+# sync-sha: b4fcb8d756cce08af27e3321fdac06ff7a562c8fcfc300288866d7a3882aefab
 name: CodeQL
 
 env:
@@ -61,7 +61,7 @@ jobs:
           key: src-nginx-${{ env.NGINX_VERSION }}
 
       - name: Build traced source
-        run: bash tools/ci-build.sh nginx "$NGINX_VERSION" module
+        run: bash ci/tools/ci-build.sh nginx "$NGINX_VERSION" module
 
       # This is a PRIVATE repo without GitHub Advanced Security. The
       # codeql-action always contacts the code-scanning / workflow-runs API

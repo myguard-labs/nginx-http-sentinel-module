@@ -20,12 +20,12 @@
 # a clean run proves the paths ran -- not just passed trivially.
 #
 # Usage:
-#   tools/soak.sh <nginx-binary> [duration_seconds] [concurrency]
-#   USE_VALGRIND=1 tools/soak.sh <nginx-binary> 600 8
+#   ci/tools/soak.sh <nginx-binary> [duration_seconds] [concurrency]
+#   USE_VALGRIND=1 ci/tools/soak.sh <nginx-binary> 600 8
 #
 # Build with ASAN for the ASAN path; plain debug for the valgrind path:
-#   CC=clang bash tools/ci-build.sh nginx 1.31.1 asan
-#   bash tools/ci-build.sh nginx 1.31.1 debug
+#   CC=clang bash ci/tools/ci-build.sh nginx 1.31.1 asan
+#   bash ci/tools/ci-build.sh nginx 1.31.1 debug
 
 set -euo pipefail
 
@@ -191,7 +191,7 @@ export ASAN_OPTIONS
 export UBSAN_OPTIONS="${UBSAN_OPTIONS:-}:print_stacktrace=1:halt_on_error=1"
 
 RUN=("$NGINX" -p "$WORK" -c "$WORK/conf/nginx.conf")
-# Suppression file (nginx-core arena leaks) lives at tools/valgrind.supp.
+# Suppression file (nginx-core arena leaks) lives at ci/tools/valgrind.supp.
 SUPP="$(cd "$(dirname "$0")" && pwd)/valgrind.supp"
 if [ "${USE_HELGRIND:-0}" = "1" ]; then
     # Thread-error (data-race / lock-order) soak. --error-exitcode=99 so a
