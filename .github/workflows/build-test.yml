@@ -119,6 +119,9 @@ jobs:
             done
           )
 
+      - name: Run production-seam unit tests
+        run: bash ci/tests/unit/run.sh
+
       - name: Stage artifact
         run: |
           mkdir artifact

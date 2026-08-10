@@ -25,17 +25,25 @@ the fast PR gates under one entry point; long discovery runs stay scheduled.
 
 | Workflow | Trigger | Gates |
 |---|---|---|
-| `build-test.yml` | PR via `ci.yml` | validation, strict module build, `.so` artifact, live runtime/Redis suite, Test::Nginx |
+| `build-test.yml` | PR via `ci.yml` | validation, strict module build, production-seam unit tests, `.so` artifact, live runtime/Redis suite, Test::Nginx |
 | `security-scanners.yml` | PR via `ci.yml` | flawfinder ≥4, clang-tidy, semgrep |
 | `fuzzing.yml` | PR via `ci.yml` | all three production-linked fuzz surfaces |
 | `valgrind.yml` | PR via `ci.yml` | 60-second memcheck soak |
 | `codeql.yml` | PR via `ci.yml` + monthly | CodeQL over `src/` |
 | `asan.yml` | PR via `ci.yml` | static ASan/UBSan runtime suite and request-storm soak |
 | `lint.yml` | PR via `ci.yml` after the PR2 linter adoption | the shared `ci/linter/` gate on a hosted runner |
-| `ci-deep.yml` | monthly + dispatch | long fuzz, memcheck, helgrind, scanners, nginx mainline/stable and Angie compatibility |
+| `ci-deep.yml` | monthly + dispatch | long fuzz, memcheck, helgrind, scanners, coverage, nginx mainline/stable and Angie compatibility |
 
 `bump.yml` runs weekly or by dispatch to refresh verified nginx/Angie source
 pins, action/tool pins, and `ci/vendor/nginx-tests` through a reviewable PR.
+
+Build caches are separated by toolchain mode (`debug`, `asan`, `module`,
+`coverage`) so incompatible objects cannot mix. On a local identical rerun the
+debug build reused its configured tree and completed in 0.1 seconds, versus 28
+seconds for the initial build; cumulative ccache statistics are deliberately not
+presented as an isolated CI speedup. The scheduled deep workflow publishes a
+module-only gcov report (currently 38.9% line, 64.9% function, and 31.1% branch
+coverage); it is visibility, not a coverage-percentage gate.
 
 ---
 
