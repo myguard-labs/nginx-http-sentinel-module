@@ -16,6 +16,7 @@
 #   width        line >80 columns                -> nginx style limit
 #   trailing     trailing whitespace
 #   include      .c must include ngx_config.h before ngx_core.h
+#   header-next  headers_out ngx_list_push entries must set h->next = NULL
 #
 # Suppress a single justified line with a trailing  /* NOLINT-nginx */ .
 # Suppressing a whole rule is not supported on purpose: the exception belongs
@@ -55,6 +56,44 @@ rule libc-io    '(^|[^_[:alnum:]])(printf|fprintf|perror)[[:space:]]*\(' \
 rule tabs       $'\t' 'nginx style is 4 spaces, no hard tabs'
 rule trailing   '[[:space:]]+$' 'trailing whitespace'
 if ! python3 ci/linter/nginx_width_policy.py; then
+    rc=1
+fi
+
+if ! python3 - "${FILES[@]}" <<'PY'
+import pathlib
+import re
+import sys
+
+assign_re = re.compile(
+    r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*"
+    r"ngx_list_push\s*\(\s*&r->headers_out\.headers\s*\)"
+)
+
+rc = 0
+for raw_path in sys.argv[1:]:
+    path = pathlib.Path(raw_path)
+    lines = path.read_text(encoding="utf-8").splitlines()
+    for index, line in enumerate(lines):
+        if "NOLINT-nginx" in line:
+            continue
+        match = assign_re.search(line)
+        if match is None:
+            continue
+        var = match.group(1)
+        window = lines[index + 1:index + 13]
+        needle = f"{var}->next"
+        if any(needle in candidate and "NULL" in candidate for candidate in window):
+            continue
+        print(
+            f"  {path}:{index + 1}:    "
+            "[header-next: ngx_list_push(&r->headers_out.headers) "
+            f"requires {var}->next = NULL]"
+        )
+        rc = 1
+
+sys.exit(rc)
+PY
+then
     rc=1
 fi
 

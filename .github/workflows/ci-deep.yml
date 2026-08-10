@@ -428,7 +428,7 @@ jobs:
             libhiredis-dev cpanminus libio-socket-ssl-perl gcovr
           sudo cpanm --notest --quiet Test::Nginx
       - name: Verify coverage port band is free
-        run: bash ci/tools/max-port.sh "$TEST_BASE_PORT"
+        run: bash ci/tools/max-port.sh "$TEST_BASE_PORT" 128
       - name: Restore coverage-build caches
         uses: ./.github/actions/build-cache
         with:
