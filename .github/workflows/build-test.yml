@@ -1,4 +1,4 @@
-# sync-sha: c0570a8bddfbdcba24e0decd1c245530b4c72fc19db9b1e73046cbc36986b701
+# sync-sha: 19c9da9e06ddc53afe23438eb55e5f0fe6e26cd2e74c8db787c3cf04c3aeafe5
 name: Build and Test
 
 env:
@@ -35,8 +35,9 @@ jobs:
 
       - name: Validate scripts and source
         run: |
-          bash -n ci/tools/ci-build.sh
-          shellcheck ci/tools/ci-build.sh
+          bash -n ci/tools/*.sh .github/scripts/*.sh ci/fuzz/build.sh
+          shellcheck -S warning -x --source-path=ci/tools \
+            ci/tools/*.sh .github/scripts/*.sh ci/fuzz/build.sh
           python3 -m py_compile ci/tools/test_runtime.py
           # Each stamped .github/ file carries a `# sync-sha:` of its own
           # content, so a `--list` diff against nginx-skeleton-module names
