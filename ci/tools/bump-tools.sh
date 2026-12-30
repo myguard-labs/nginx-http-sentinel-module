@@ -19,11 +19,14 @@
 # pin exists to prevent. So this rewrites every occurrence repo-wide and
 # asserts afterwards that one version is left.
 #
+# zizmor is here too: its rule set grows with every release, so an unpinned copy
+# reddens whichever PR happens to run next. Pinned and bumped weekly, a new rule
+# lands on the bump PR, which is the place to triage it.
+#
 # Deliberately NOT bumped here:
-#   zizmor   -- unpinned by design (install-linters.sh explains: a frozen
-#               security scanner stops finding what it was added for).
-#   codespell -- same, the dictionary is the point.
-# Adding a pin for either is a policy change, not a bump.
+#   codespell -- unpinned by design: the dictionary is the point, and a new
+#                entry going red is one typo to fix. Pinning it is a policy
+#                change, not a bump.
 #
 # Requires: curl, python3. Network: pypi.org.
 
@@ -44,6 +47,7 @@ FAILED=0
 TOOLS=(
     "semgrep:.github/workflows/security-scanners.yml ci/linter/install-linters.sh ci/linter/lint-c.sh"
     "ruff:ci/linter/install-linters.sh"
+    "zizmor:ci/linter/install-linters.sh"
 )
 
 newest_on_pypi() {
@@ -66,19 +70,27 @@ for entry in "${TOOLS[@]}"; do
     pkg="${entry%%:*}"
     files="${entry#*:}"
 
-    # Current pin, read from the first file that has one. All files are asserted
-    # to agree at the end, so any of them is a valid source of truth here.
-    cur=""
+    # Read the pin from EVERY listed file before the "already newest" shortcut
+    # below. Taking it from the first file alone let a second file lag behind
+    # for as long as the first was current. A listed file that is missing or
+    # carries no pin is an error too: it was renamed, or this list is wrong.
+    pins=""
     for f in $files; do
-        [ -f "$f" ] || continue
-        cur="$(grep -hoE "${pkg}==[0-9]+(\.[0-9]+)*" "$f" | head -1 | cut -d= -f3- || true)"
-        [ -n "$cur" ] && break
+        if ! p="$(grep -hoE "${pkg}==[0-9]+(\.[0-9]+)*" "$f")"; then
+            echo "FAILED ${pkg}: no ${pkg}== pin readable in ${f}" >&2
+            FAILED=1
+            continue 2
+        fi
+        pins+="$p"$'\n'
     done
-    if [ -z "$cur" ]; then
-        echo "FAILED ${pkg}: no ${pkg}== pin found in any of its listed files" >&2
+    cur="$(printf '%s' "$pins" | sort -u)"
+    if [ "$(printf '%s\n' "$cur" | wc -l)" -ne 1 ]; then
+        echo "FAILED ${pkg}: pins disagree before any bump: ${cur//$'\n'/ }" >&2
+        echo "  in: ${files}" >&2
         FAILED=1
         continue
     fi
+    cur="${cur#*==}"
 
     if ! new="$(newest_on_pypi "$pkg")"; then
         echo "FAILED ${pkg}: could not reach pypi.org, ${cur} left alone" >&2
@@ -88,32 +100,42 @@ for entry in "${TOOLS[@]}"; do
 
     if [ "$new" = "$cur" ]; then
         echo "${pkg}: already newest (${cur})"
-        continue
+    else
+        echo "bump ${pkg}: ${cur} -> ${new}"
+        CHANGED=1
+        [ "$DRY_RUN" = 1 ] && continue
+
+        for f in $files; do
+            perl -pi -e "s{\Q${pkg}==${cur}\E}{${pkg}==${new}}g" "$f"
+        done
     fi
-
-    echo "bump ${pkg}: ${cur} -> ${new}"
-    CHANGED=1
-    [ "$DRY_RUN" = 1 ] && continue
-
-    for f in $files; do
-        [ -f "$f" ] || continue
-        perl -pi -e "s{\Q${pkg}==${cur}\E}{${pkg}==${new}}g" "$f"
-    done
 
     # The sync IS the feature -- assert it rather than assume the loop above
     # covered every copy. A pin that reappears somewhere unlisted must fail the
-    # bump, not ship a split-brain version.
+    # bump, not ship a split-brain version. Checked on an unchanged pin too: a copy
+    # added since the last bump may already lag.
     #
     # ci/tools/bump-{tools,actions,versions}.sh are excluded because they are
     # ABOUT pins: any version literal in them is prose in a comment, not a pin
     # to keep in step. Without this the check matched its own documentation and
     # aborted the first real bump halfway through the rewrite -- and --dry-run
-    # never reproduced it, because the assertion only runs on the write path.
-    stray="$(grep -rhoE "${pkg}==[0-9]+(\.[0-9]+)*" \
+    # never reproduced it, because the assertion does not run on a dry-run bump.
+    # ci/vendor is somebody else's repository and ci/tests holds fixture pins; they
+    # are dropped by path below, since --exclude-dir would match the name anywhere.
+    #
+    # grep exits 1 for "no match" and 2 for "could not read"; the second must not
+    # pass for "nothing stray".
+    scan_rc=0
+    found="$(grep -roE "${pkg}==[0-9]+(\.[0-9]+)*" \
                 --include='*.yml' --include='*.yaml' --include='*.sh' \
                 --exclude='bump-tools.sh' --exclude='bump-actions.sh' \
                 --exclude='bump-versions.sh' \
-                .github ci 2>/dev/null | sort -u | grep -v "^${pkg}==${new}$" || true)"
+                .github ci)" || scan_rc=$?
+    if [ "$scan_rc" -gt 1 ]; then
+        echo "FATAL: ${pkg}: scan for stray pins failed (rc=$scan_rc)" >&2
+        exit 1
+    fi
+    stray="$(printf '%s\n' "$found" | sed -E '\#^ci/(vendor|tests)/#d; s/^[^:]*://' | sort -u | grep -vxF -e "${pkg}==${new}" -e '' || true)"
     if [ -n "$stray" ]; then
         echo "FATAL: ${pkg} pins disagree after bump:" >&2
         printf '  %s\n' "$stray" >&2

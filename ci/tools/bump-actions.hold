@@ -1,0 +1,13 @@
+# Actions that ci/tools/bump-actions.sh must NOT move unattended.
+#
+# One entry per line: `owner/repo  reason`. Blank lines and `#` comments are
+# ignored. A held pin is reported as a `note: held ...` line on every bump run,
+# so it cannot be forgotten silently.
+#
+# Hold an action when something outside this repo pins its exact sha, typically
+# the organisation's allowed-actions policy: any other sha makes the workflow a
+# startup_failure, which has no log, instead of a red job. Move the policy entry
+# and the pin together, by hand, then delete the line here.
+#
+# Nothing is held here. An entry looks like:
+#   vendor/setup-tool  allowed-actions policy pins the exact sha

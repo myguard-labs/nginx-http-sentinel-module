@@ -11,8 +11,9 @@
 #                                        by .github/scripts/compute-versions.sh
 #   - GitHub Action sha pins          -- ci/tools/bump-actions.sh (sha + the tag
 #                                        comment beside it, as one unit)
-#   - pinned linter versions          -- ci/tools/bump-tools.sh (semgrep, ruff;
-#                                        every copy of each pin, kept in sync)
+#   - pinned linter versions          -- ci/tools/bump-tools.sh (semgrep, ruff,
+#                                        zizmor; every copy of each pin, kept in
+#                                        sync)
 #   - ci/vendor/nginx-tests submodule -- `git submodule update --remote`
 #
 # This script used to sed a version literal into each of seven workflow files,
@@ -73,35 +74,40 @@ else
     fi
 fi
 
+# run_bumper <script> <marker> -- run one pin bumper, streaming its output, and
+# set CHANGED=1 if it says it changed (or, under --dry-run, would change) a pin.
+#
+# The verdict is the child's own `<marker>=0|1` line, not `git diff`. A dry-run
+# child writes nothing, so the tree is clean whatever it found, and --dry-run
+# printed the pending bumps followed by CHANGED=0. A missing marker is fatal: it
+# means the child stopped before reaching a verdict.
+run_bumper() {
+    local script="$1" marker="$2" out rc=0
+    local -a args=()
+    [ "$DRY_RUN" = 0 ] || args+=(--dry-run)
+    out="$(mktemp)"
+    # pipefail (set above) carries the child's status past tee, and tee's own.
+    bash "$script" "${args[@]}" | tee "$out" || rc=$?
+    if [ "$rc" -eq 0 ] && ! grep -qE "^${marker}=[01]$" "$out"; then
+        echo "FATAL: $script printed no ${marker} verdict" >&2
+        rc=1
+    fi
+    if grep -qx "${marker}=1" "$out"; then CHANGED=1; fi
+    rm -f "$out"
+    return "$rc"
+}
+
 # --- GitHub Action pins ----------------------------------------------------
 # Actions are already sha-pinned; what was missing was anything that MOVES the
 # pin. An unmaintained sha is not "stable", it is a frozen copy of an action
 # that stopped receiving its own security fixes. Major-line only -- see
 # bump-actions.sh for why crossing a major unattended is not wanted.
-if [ "$DRY_RUN" = 0 ]; then
-    bash ci/tools/bump-actions.sh
-else
-    bash ci/tools/bump-actions.sh --dry-run
-fi
-if ! git diff --quiet -- .github/ 2>/dev/null; then
-    CHANGED=1
-fi
+run_bumper ci/tools/bump-actions.sh ACTIONS_CHANGED
 
 # --- pinned linter versions ------------------------------------------------
-# semgrep/ruff are pinned so local lint predicts remote CI; bump-tools.sh keeps
-# every copy of each pin in step and fails if one is left behind.
-if [ -d ci/linter ]; then
-    if [ "$DRY_RUN" = 0 ]; then
-        bash ci/tools/bump-tools.sh
-    else
-        bash ci/tools/bump-tools.sh --dry-run
-    fi
-    if ! git diff --quiet -- .github/ ci/ 2>/dev/null; then
-        CHANGED=1
-    fi
-else
-    echo "linter pins: deferred until ci/linter is adopted"
-fi
+# semgrep/ruff/zizmor are pinned so local lint predicts remote CI; bump-tools.sh
+# keeps every copy of each pin in step and fails if one is left behind.
+run_bumper ci/tools/bump-tools.sh TOOLS_CHANGED
 
 # --- vendored nginx-tests submodule ---------------------------------------
 if [ "$DRY_RUN" = 0 ]; then
@@ -114,6 +120,20 @@ if [ "$DRY_RUN" = 0 ]; then
     fi
 else
     echo "(dry-run: skipping submodule update)"
+fi
+
+# --- re-stamp the adopter-facing files -------------------------------------
+# bump-actions.sh and bump-tools.sh edit stamped files (every workflow carries
+# a sync-sha, and the action pins appear in each one), which invalidates the
+# content hashes sync-stamp.sh records. Without this, ci/linter/lint-sync-stamp.sh
+# fails on the bot's own PR -- the branch lands red every week for a reason that
+# is never a real finding, which is how a gate trains its reader to ignore it.
+#
+# Runs after all four bumpers so it stamps the final content, and only when
+# something changed: on a no-op week the stamps are already correct and the
+# rewrite would be pure noise. Skipped under --dry-run, which writes nothing.
+if [ "$DRY_RUN" = 0 ] && [ "$CHANGED" = 1 ]; then
+    bash ci/tools/sync-stamp.sh
 fi
 
 if [ "$CHANGED" = 0 ]; then

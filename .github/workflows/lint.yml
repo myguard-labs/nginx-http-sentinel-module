@@ -1,27 +1,10 @@
+# sync-sha: 07c6dc6950f6eeafff01ab2e30cd1e47d0381449871a191ae02f6e9416f2bf21
 name: Lint
 
-# The same ci/linter/ scripts a developer runs locally, run again on the PR --
-# so a clone that never enabled the hook (`git config core.hooksPath .githooks`)
-# cannot land nginx-convention, shell, Perl, Python or workflow-syntax
-# regressions. Local and remote run the SAME entry point on purpose: a CI-only
-# reimplementation drifts from the hook and the two stop agreeing.
-#
-# LINT_ONLY leaves out the "c" checker: flawfinder/cppcheck/semgrep over src/
-# are already the job of security-scanners.yml, at the same thresholds
-# (ci/linter/lint-c.sh mirrors that workflow). Running them twice per PR buys
-# nothing but queue time.
-#
-# runs-on: ubuntu-latest, NOT the self-hosted pool. This job needs no nginx
-# build, and ci.yml deliberately caps peak self-hosted use at three concurrent
-# jobs; putting lint on a hosted runner keeps that cap intact while giving the
-# fastest feedback in the suite.
-
-env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+# The ci/linter/ scripts that a developer runs locally, and the tests of the CI
+# tooling. Always runs on a pull request; a hosted runner, no nginx build.
 
 on:
-  # Triggered by ci.yml, like every other member of the suite. No
-  # push/pull_request trigger here: two entry points would run it twice per PR.
   workflow_call: {}
 
 concurrency:
@@ -37,34 +20,32 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Checkout module
-        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
         with:
           persist-credentials: false
+          fetch-depth: 2 # the merge commit and its base
+
+      - name: No conflict markers or whitespace errors
+        if: github.event_name == 'pull_request'
+        run: git diff --check HEAD^1 HEAD -- . ':!ci/fuzz' ':!*.patch'
 
       - name: Install linters
-        # One installer for CI and for a fresh clone; a second apt list here
-        # would be the thing that goes stale.
         run: ci/linter/install-linters.sh
 
       - name: Verify the toolchain is complete
-        # A linter missing from PATH makes its check exit 2, which run-all.sh
-        # reports as a failure rather than skipping -- this step just surfaces
-        # WHICH one before the findings scroll past.
         run: ci/linter/install-linters.sh --check
 
+      # The gate must still be able to say no.
       - name: Selftest the gate
-        # Before trusting the next step's verdict, prove the gate can still say
-        # no: a selector that matches nothing must exit 2, not report clean.
-        # The step below narrows the run with LINT_ONLY, so a silent selector
-        # is exactly the failure that would make this whole job vacuous.
         run: ci/linter/selftest.sh
 
       - name: Run linters
         env:
-          # Every checker except "c" -- adding a lint-*.sh without adding its
-          # name here leaves it running locally and never in CI, which is the
-          # quieter half of a gate that is not really a gate.
-          LINT_ONLY: nginx sh python perl yaml spelling fuzz-dict ci-runners ci-ports ci-cadence ci-secrets docs-drift
+          # Every checker except "c", which security-scanners.yml covers. One long
+          # line: selftest.sh reads it with sed and fails on a folded scalar.
+          LINT_ONLY: nginx sh python perl yaml spelling fuzz-dict ci-runners ci-ports ci-cadence ci-secrets ci-inputs sync-stamp docs-drift
         run: ci/linter/run-all.sh
-# sync-sha: cba3234447330359e0df59594ea0b9fa5ede84e95db0001e785320696cee411c
+
+      # The pin bumpers run weekly with write access, and nobody watches them.
+      - name: Test the CI tooling
+        run: bash ci/tests/tools/run.sh

@@ -1,20 +1,13 @@
-# sync-sha: 3c5008f5149ad371956d5e70bef49278499769bc6d753b1485d1d5684464340d
+# sync-sha: 35b87e5158183796bfdfd3f1bb491f038bc8803976138fb7da98a1913d71dd8f
 name: CodeQL
 
-env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+# The module's own sources only: the `module` build mode (`make modules`) keeps
+# nginx itself out of the database. Only in CI Deep, on a hosted runner.
 
 on:
   workflow_call: {}
-  # dev intentionally excluded: dev uses LOCAL CI only. Remote CodeQL runs
-  schedule:
-    # Monthly, day 6 @ 04:47 UTC (staggered per repo like ci-deep).
-    - cron: "47 4 6 * *"
-  workflow_dispatch: {}
 
 concurrency:
-  # A called workflow inherits the caller's github.workflow. Including it keeps
-  # the temporary double-run proof from cancelling the standalone member.
   group: codeql-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
@@ -28,10 +21,9 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
-      security-events: write  # Upload the CodeQL SARIF result.
+      security-events: write # required to upload the SARIF results
     steps:
-      - name: Checkout
-        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
         with:
           persist-credentials: false
 
@@ -40,10 +32,9 @@ jobs:
 
       - name: Install build dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            build-essential curl libpcre2-dev libssl-dev zlib1g-dev \
-            libhiredis-dev
+          sudo apt-get -o DPkg::Lock::Timeout=120 update
+          sudo apt-get -o DPkg::Lock::Timeout=120 install -y \
+            build-essential curl libpcre2-dev libssl-dev zlib1g-dev libhiredis-dev
 
       - name: Initialize CodeQL
         uses: github/codeql-action/init@8aad20d150bbac5944a9f9d289da16a4b0d87c1e # v4
@@ -56,52 +47,25 @@ jobs:
             paths-ignore:
               - .build/**
 
+      # Not the build-cache action: objects from a cache are not traced, and
+      # CodeQL would see no code. NO_CACHE=1 for the same reason.
       - name: Cache source tarball
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .build/nginx-${{ env.NGINX_VERSION }}.tar.gz
           key: src-nginx-${{ env.NGINX_VERSION }}
 
-      - name: Build traced source
-        run: bash ci/tools/ci-build.sh nginx "$NGINX_VERSION" module
+      - name: Build traced source (module only)
+        run: NO_CACHE=1 bash ci/tools/ci-build.sh nginx "$NGINX_VERSION" module
 
-      # This is a PRIVATE repo without GitHub Advanced Security. The
-      # codeql-action always contacts the code-scanning / workflow-runs API
-      # (for SARIF upload and its own status report), which returns 403
-      # "Resource not accessible by integration" and fails the step even with
-      # upload: never. The analysis itself is clean and the SARIF IS written to
-      # disk before that 403, so we tolerate the action's failure here
-      # (continue-on-error) and gate on the SARIF in the next step instead.
-      # To restore the Security-tab dashboard, enable GHAS/code scanning in
-      # repo settings, drop continue-on-error, and set upload: always.
       - name: Analyze
         uses: github/codeql-action/analyze@8aad20d150bbac5944a9f9d289da16a4b0d87c1e # v4
-        continue-on-error: true
         with:
           category: /language:c-cpp
-          upload: never
+          upload: always
           output: sarif-results
           upload-database: false
 
-      - name: Fail on CodeQL findings
-        run: |
-          # The upload is skipped (private repo, no GHAS) and the analyze step
-          # is allowed to fail on its API 403, so this is the real gate: fail
-          # if the exported SARIF is missing (analysis did not run) or contains
-          # any result.
-          shopt -s nullglob
-          if [ -z "$(echo sarif-results/*.sarif)" ]; then
-            echo "::error::no SARIF produced — CodeQL analysis did not complete"
-            exit 1
-          fi
-          total=0
-          for f in sarif-results/*.sarif; do
-            n=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(sum(len(r.get("results",[])) for r in d.get("runs",[])))' "$f")
-            echo "  $f: $n result(s)"
-            total=$((total + n))
-          done
-          echo "CodeQL total findings: $total"
-          if [ "$total" -gt 0 ]; then
-            echo "::error::CodeQL reported $total finding(s) — see logs above"
-            exit 1
-          fi
+      # An upload with findings leaves the job green.
+      - name: No findings
+        run: ci/tools/sarif-gate.py sarif-results

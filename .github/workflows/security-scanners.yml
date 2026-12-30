@@ -1,20 +1,15 @@
-# sync-sha: 8ba5d07e16cdcc7f1062343a033814f3e7324f76d9ee8d8e895b06c042d0585c
+# sync-sha: 10d08e7aeba51266e62cb1648281977cca225c3cca7a4034951378e5a11c43af
 name: Security scanners
 
-# Static/security scanners gate on every PR/push — flawfinder (gate on >=4),
-# clang-tidy (cert-*, security.*) and semgrep over src/. Same job as the
-# monthly ci-deep.yml scanners run.
-#
-# Action pins (keep in sync with build-test.yml header):
-# actions/checkout@v5        -> 93cb6efe18208431cddfb8368fd83d5badbf9bfd
-# actions/upload-artifact@v5 -> 330a01c490aca151604b8cf639adc76d48f6c5d4
-
-env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+# Static analysis of src/. Every tool blocks:
+#   cppcheck    warning, performance, portability
+#   flawfinder  severity 4 and up; below that it only lists risky names
+#   clang-tidy  the checks in ci/tools/clang-tidy.sh
+#   semgrep     WARNING and up; its C rules have nothing at ERROR that could fire
+# ci/linter/lint-c.sh runs the same tools for a developer: move a threshold in both.
 
 on:
   workflow_call: {}
-  workflow_dispatch: {}
 
 concurrency:
   group: security-scanners-${{ github.workflow }}-${{ github.ref }}
@@ -26,83 +21,69 @@ permissions:
 jobs:
   scanners:
     name: Security scanners
-    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","builder02","lxc"]') }}
+    runs-on: ${{ fromJSON(!github.event.pull_request.head.repo.fork && vars.POOL || '["ubuntu-latest"]') }}
     timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash # with pipefail, so `| tee` does not hide a finding
     steps:
-      - name: Checkout module
-        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
         with:
           persist-credentials: false
+
       - name: Load version pins
         run: bash .github/scripts/load-versions.sh
+
+      # Without --force an older semgrep in a kept venv stays, with exit 0.
+      # ci/tools/bump-tools.sh moves the pin.
       - name: Install dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            flawfinder clang-tidy python3 python3-pip pipx nginx-dev
-          # semgrep: isolate via pipx (PEP 668 blocks a bare pip3 install into
-          # the system Python on the Ubuntu 24.04 self-hosted runner).
-          if command -v pipx >/dev/null; then
-            pipx install --quiet 'semgrep==1.169.0'
-            echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          else
-            pip3 install --quiet --user --break-system-packages 'semgrep==1.169.0'
-            echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          fi
-      - name: Restore module-build caches
-        uses: ./.github/actions/build-cache
+          sudo apt-get -o DPkg::Lock::Timeout=120 update
+          sudo apt-get -o DPkg::Lock::Timeout=120 install -y \
+            cppcheck flawfinder clang-tidy python3 pipx curl \
+            build-essential libpcre2-dev libssl-dev zlib1g-dev libhiredis-dev
+          pipx install --force --quiet 'semgrep==1.169.0'
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Restore build caches
+        uses: ./.github/actions/build-cache # zizmor: ignore[self-repository] -- actionlint rejects $/
         with:
           mode: module
           nginx-version: ${{ env.NGINX_VERSION }}
-      - name: Build pinned nginx headers
+
+      # clang-tidy needs the generated headers.
+      - name: Build module
         run: bash ci/tools/ci-build.sh nginx "$NGINX_VERSION" module
+
+      - name: cppcheck
+        run: |
+          cppcheck --enable=warning,performance,portability --error-exitcode=1 \
+            --suppress=missingIncludeSystem --suppress=normalCheckLevelMaxBranches \
+            --suppress=unusedFunction src/
+
       - name: flawfinder (gate on >=4)
-        run: |
-          set -euo pipefail
-          flawfinder --minlevel=1 "$GITHUB_WORKSPACE/src/" 2>&1 | tee flawfinder.log
-          if flawfinder --minlevel=4 --quiet "$GITHUB_WORKSPACE/src/" 2>/dev/null \
-               | grep -Eq 'Hits = [1-9]'; then
-            echo "flawfinder: high-severity (>=4) findings present" >&2
-            exit 1
-          fi
-          echo "flawfinder: clean at >=4"
+        run: flawfinder --minlevel=1 --error-level=4 src/ 2>&1 | tee flawfinder.log
+
       - name: clang-tidy (cert-*, security.*)
+        run: ci/tools/clang-tidy.sh ".build/nginx-${NGINX_VERSION}-module" 2>&1 | tee clang-tidy.log
+
+      # --jobs=1: with more, semgrep runs out of io_uring memory on a busy host and
+      # exits 2. First a full report for the artifact, then the gate.
+      - name: semgrep (gate on >=WARNING)
         run: |
-          set -euo pipefail
-          N="$GITHUB_WORKSPACE/.build/nginx-${NGINX_VERSION}-module"
-          INCLUDES="-I$N/src/core -I$N/src/event -I$N/src/event/modules \
-            -I$N/src/os/unix -I$N/objs -I$N/src/http -I$N/src/http/modules \
-            -I$N/src/http/v2 -I$GITHUB_WORKSPACE/src -I/usr/include"
-          status=0
-          for src in "$GITHUB_WORKSPACE"/src/*.c; do
-            echo "--- clang-tidy: $(basename "$src") ---"
-            # shellcheck disable=SC2086
-            clang-tidy "$src" \
-              --checks='-*,cert-*,clang-analyzer-security.*,-clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling' \
-              --warnings-as-errors='*' \
-              -- $INCLUDES 2>&1 | tee -a clang-tidy.log || status=1
-          done
-          exit "$status"
-      - name: semgrep
-        run: |
-          set -euo pipefail
-          # Full report first; INFO remains visible in the uploaded artifact.
           semgrep scan --config p/c --config p/security-audit \
-            --jobs=1 --metrics=off \
-            "$GITHUB_WORKSPACE/src/" 2>&1 | tee semgrep.log || true
-          # Gate at the same WARNING floor and with the same load-stable flags
-          # as ci/linter/lint-c.sh. Fatal scanner errors also fail this step.
+            --jobs=1 --metrics=off src/ 2>&1 | tee semgrep.log || true
           semgrep scan --config p/c --config p/security-audit \
             --severity=WARNING --severity=ERROR --error \
-            --jobs=1 --metrics=off \
-            "$GITHUB_WORKSPACE/src/" 2>&1 | tee -a semgrep.log
+            --jobs=1 --metrics=off src/ 2>&1 | tee -a semgrep.log
+
       - name: Upload reports
         if: always()
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
           name: security-reports
           path: |
-            ${{ github.workspace }}/flawfinder.log
-            ${{ github.workspace }}/clang-tidy.log
-            ${{ github.workspace }}/semgrep.log
+            flawfinder.log
+            clang-tidy.log
+            semgrep.log
           retention-days: 14

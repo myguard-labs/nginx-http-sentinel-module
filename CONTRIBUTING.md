@@ -27,39 +27,30 @@ this code started by not knowing nginx internals either.
 
 ## How CI works here
 
-Every push and every PR runs four short gates. They exist to catch the
-classes of bugs that C code in a web server cannot afford:
+A pull request runs `ci.yml`: quick checks of what you changed, on nginx mainline.
+The slow checks run monthly in `ci-deep.yml`; a maintainer can start them on your
+branch. The [table in .github/CI.md](.github/CI.md) says what runs where. In short:
 
-- **Build & Test** — builds the module against current nginx (and, where
-  applicable, Angie) and runs the unit tests under **ASan/UBSan**.
-  AddressSanitizer and UndefinedBehaviorSanitizer are compiler
-  instrumentation that make memory bugs (use-after-free, buffer overflows,
-  signed overflow) crash loudly at the exact line instead of corrupting
-  memory silently. If ASan complains, the bug is real — fix it, don't
+- **Lint** — the `ci/linter/` checks. Run `ci/linter/run-all.sh` before you push and
+  this one is green on arrival.
+- **Build & Test** — builds the module, checks that it loads and refuses a bad
+  config, then runs the unit tests (`ci/tests/unit/`), Test::Nginx (`ci/t/`) and the
+  runtime suite (`ci/tools/test_runtime.py`).
+- **Security scanners** — static analysis of `src/`.
+- **A/UBSan** — the runtime suite on a server built with AddressSanitizer and
+  UndefinedBehaviorSanitizer. If it complains, the bug is real: fix it, don't
   suppress it.
-- **Security scanners** (`security-scanners.yml`) — flawfinder, clang-tidy
-  (`cert-*`, `clang-analyzer-security.*`) and semgrep over the module
-  sources. Static analysis: it reads the code without running it and
-  flags dangerous patterns.
-- **Fuzzing** (`fuzzing.yml`) — a ~120-second libFuzzer regression run over
-  the module's input parsers. Fuzzing feeds a parser millions of mutated
-  inputs and watches for crashes. Short on PRs so feedback stays fast.
-- **Valgrind** (`valgrind.yml`) — a short Memcheck soak. Valgrind executes
-  the code in an emulated CPU and reports every invalid read/write and
-  every leaked byte.
+- **Fuzz replay** — feeds every past crash and the corpus to the parsers.
 
-The expensive versions of these — hours-long fuzzing per target, full
-Memcheck **and** Helgrind (thread-race detection) soaks — run monthly and
-on manual dispatch in `ci-deep.yml`, not on your PR. Some modules also run
-an extra runtime test suite; check the repo's `.github/workflows/` and the
-badges at the top of the README for the exact set.
+CI Deep adds Angie and nginx stable, long request storms under ASan, Memcheck and
+Helgrind, an hour of fuzzing per target, CodeQL and a coverage report.
 
 Your PR merges when **all** checks are green. If a gate fails and you
 believe the gate is wrong, say so in the PR — with evidence, not vibes.
 
 Before pushing a parser or fuzz-harness change, fuzz locally first:
-`ci/fuzz/build.sh` compiles every `ci/fuzz/fuzz_*.c` with `-Werror`, so a stale
-harness signature fails right there instead of in CI.
+`ci/fuzz/build.sh` builds the targets and `ci/fuzz/run.sh 60` replays the corpus and
+fuzzes each one for a minute.
 
 ## Coding conventions
 
@@ -91,7 +82,7 @@ it. Not a follow-up PR. Not "later". Same PR.
 - New input parser → a libFuzzer target in `ci/fuzz/`.
 
 Where tests live varies slightly per module (unit suites, `ci/t/*.t`
-Test::Nginx files, runtime suites under `tools/`) — look at the existing
+Test::Nginx files, runtime suites under `ci/tools/`) — look at the existing
 tests in this repo and put yours next to them. A PR that adds code without
 a test will not be merged, and yes, we check.
 

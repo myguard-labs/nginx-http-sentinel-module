@@ -5,7 +5,7 @@
 #   flawfinder  gate at >=4   (below 4 is risky-API grep noise; gating on it
 #                              trains everyone to --no-verify)
 #   semgrep     gate at >=WARNING with p/c + p/security-audit
-# plus cppcheck, which CI does not run and which is cheap enough locally.
+#   cppcheck    warning, performance and portability
 #
 # If a threshold moves in that workflow, move it here in the SAME commit --
 # otherwise local-green stops predicting remote-green, which is the only
@@ -26,7 +26,8 @@
 # shellcheck source=ci/linter/lib.sh
 . "$(git rev-parse --show-toplevel)/ci/linter/lib.sh"
 
-mapfile -t FILES < <(lint_files '^src/.*\.[ch]$' "$@")
+FILES=()
+lint_files_into FILES '^src/.*\.[ch]$' "$@"
 [ "${#FILES[@]}" -gt 0 ] || { echo "lint-c: no C files to check"; exit 0; }
 
 echo "lint-c: ${#FILES[@]} file(s)"

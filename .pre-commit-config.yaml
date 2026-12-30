@@ -175,7 +175,7 @@ repos:
         pass_filenames: true
         require_serial: true
 
-      # Mirrors the CI "Static analysis" step in build-test.yml: same enable
+      # Mirrors the CI "cppcheck" step in security-scanners.yml: same enable
       # set, same suppressions, same -I. Any of those diverging makes local
       # green stop predicting remote green, which is this file's whole job.
       #
@@ -299,11 +299,6 @@ repos:
       # CI workflows are code that breaks silently; actionlint catches bad if:
       # expressions, unknown contexts and shell errors inside run: blocks.
       #
-      # -config-file: declares this repo's self-hosted runner labels explicitly
-      # rather than relying on actionlint finding .github/actionlint.yaml by
-      # cwd-guessing -- pre-commit hooks do not guarantee cwd the way a bare
-      # `actionlint` invocation from a shell does.
-      #
       # SHELLCHECK_OPTS applies to the shellcheck actionlint runs over `run:`
       # blocks. Without it that embedded pass reports at INFO while the
       # standalone shellcheck hook below gates at warning -- so the same SC2086
@@ -311,7 +306,7 @@ repos:
       # in both places.
       - id: actionlint
         name: actionlint (workflow syntax)
-        entry: env SHELLCHECK_OPTS=-Swarning actionlint -config-file .github/actionlint.yaml
+        entry: env SHELLCHECK_OPTS=-Swarning actionlint
         language: system
         files: ^\.github/workflows/.*\.ya?ml$
         pass_filenames: true

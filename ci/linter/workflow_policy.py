@@ -3,11 +3,12 @@
 # SPDX-License-Identifier: BSD-2-Clause
 """Repo-policy checks over .github/workflows/ that no off-the-shelf linter makes.
 
-    ci/linter/workflow_policy.py runners     runner trust boundary + pool labels
+    ci/linter/workflow_policy.py runners     approved runner selectors only
     ci/linter/workflow_policy.py ports       per-job test port bands
     ci/linter/workflow_policy.py docs        README <-> workflows drift
     ci/linter/workflow_policy.py cadence     one PR entry point per member
     ci/linter/workflow_policy.py secrets     typed per-member secrets, no inherit
+    ci/linter/workflow_policy.py inputs      numbers of a manual run go through fromJSON
 
 Each subcommand is wrapped by a ci/linter/lint-*.sh so run-all.sh picks it up by
 glob and a human can select it with LINT_ONLY. Exit: 0 clean, 1 findings,
@@ -16,8 +17,8 @@ glob and a human can select it with LINT_ONLY. Exit: 0 clean, 1 findings,
 WHY THESE ARE NOT actionlint OR zizmor RULES. Both of those read a workflow
 against GENERAL knowledge -- syntax, and a catalogue of known attack shapes.
 The checks here encode facts about THIS repo that no general tool can know:
-which self-hosted labels exist, that the runners are persistent and shared with
-package builds, which port band each job owns, which files document the
+which runner selector is approved, that the runners are persistent and shared
+with package builds, which port band each job owns, which files document the
 pipeline, that ci.yml is the single orchestrator, and that a member's secret
 surface is declared at the member. They are the checks that go red when a NEW workflow is
 added without the property every existing one happens to have -- the case where
@@ -60,41 +61,16 @@ class PolicyError(Exception):
     """Could not run the check (exit 2) -- never confused with "clean"."""
 
 
-def _trust_split(labels: list[str]) -> str:
-    """The one approved runner selector shape, for a given self-hosted label set.
-
-    Built rather than pasted three times: the FORK ARM is the security-relevant
-    half and must be byte-identical in every accepted form. Three hand-written
-    copies drift, and a drifted copy is silently accepted by the membership test
-    below while meaning something slightly different.
-    """
-    inner = ",".join(f'"{label}"' for label in labels)
-    return (
-        "${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || "
-        + f"fromJSON('[{inner}]') }}}}"
-    )
-
-
-# Accepted self-hosted label sets. Each keeps FORK pull requests on a
-# GitHub-hosted runner and everything else on the self-hosted pool.
+# The one approved self-hosted selector: the pool is a VARIABLE of the repository
+# or organisation, with a GitHub-hosted fallback. No pool label is in the tree, so
+# none can be mistyped here. A wrong label in the variable itself still makes jobs
+# queue forever, and nothing in this repository can see that.
 #
-# Why the split matters here specifically: a `pull_request`-triggered job checks
-# out and EXECUTES scripts from the PR head. The self-hosted runners are persistent
-# and shared with the Debian package builds, so running a fork's code on them is
-# arbitrary code execution on the build host, with whatever the previous job
-# left behind still on disk. The hosted arm is what makes this repo safe to
-# accept outside contributions to -- which a public template repo exists to do.
-#
-# Widening the label set only changes WHICH slots are eligible, so a new entry
-# here is fine. Changing the fork arm is not, which is why it is not a parameter.
-TRUST_SPLITS = frozenset(
-    _trust_split(labels)
-    for labels in (
-        ["self-hosted", "builder02", "lxc"],
-        ["self-hosted", "builder02"],
-        ["self-hosted", "builder02", "docker"],
-    )
-)
+# A pull request from a fork never gets the pool: the build host is persistent and
+# shared. The approval setting for fork pull requests decides only when their code
+# runs, not where, and it can change without a commit. On other events `fork` is
+# null. `pull_request_target` stays banned in check_runners().
+APPROVED_SELECTOR = "${{ fromJSON(!github.event.pull_request.head.repo.fork && vars.POOL || '[\"ubuntu-latest\"]') }}"
 
 HOSTED = re.compile(r"ubuntu-(?:latest|[0-9]+\.[0-9]+)")
 
@@ -117,6 +93,18 @@ BINDERS = (
     re.escape("ci/tools/coverage.sh"),
 )
 BINDER_RE = re.compile("|".join(BINDERS))
+# Ways a line NAMES a binder without being one. Reported by the
+# nginx-cache-turbo-module adoption 2026-08-10, where both produced a finding
+# that is false by inspection and left the gate red on arrival -- which is how a
+# checker teaches everyone to --no-verify.
+#
+# `python3 -m py_compile ci/tools/test_runtime.py` checks syntax. It starts no
+# server and binds no port, so a job whose only mention of the driver is that
+# does not owe a port band.
+NON_BINDING_RE = re.compile(r"py_compile")
+# `prove` alone, for the pass-through check below: it is the one binder whose
+# band arrives through an env var (TEST_NGINX_PORT) rather than an argument.
+PROVE_RE = re.compile(r"(?<![\w./-])prove(?![\w./-])")
 
 
 def workflows() -> list[pathlib.Path]:
@@ -243,46 +231,36 @@ def check_runners() -> int:
                     )
                 continue
             runner = selector(node["runs-on"])
-            if runner in TRUST_SPLITS or HOSTED.fullmatch(runner):
+            if runner == APPROVED_SELECTOR or HOSTED.fullmatch(runner):
                 continue
             if pr_reachable:
                 errors.append(
                     f"{path.name}:{job} has runs-on: {runner} -- must be "
-                    "GitHub-hosted or an approved fork-aware trust split "
-                    "(see TRUST_SPLITS in ci/linter/workflow_policy.py)"
+                    "GitHub-hosted or the approved vars.POOL selector "
+                    "(see APPROVED_SELECTOR in ci/linter/workflow_policy.py)"
                 )
                 continue
             # NOT PR-reachable, so there is no fork-trust question to answer --
-            # but the membership test still runs, because nothing else in the
-            # toolchain checks these labels at all.
+            # but the check still runs, because nothing else in the toolchain
+            # looks at these selectors at all.
             #
             # actionlint validates runner labels only for a LITERAL `runs-on`.
-            # Every self-hosted selector in this repo is a `fromJSON(...)`
-            # ternary, so actionlint goes QUIET on all of them regardless of
-            # what .github/actionlint.yaml declares -- and silence reads exactly
-            # like a pass. The exact-string membership test above is what
-            # actually catches a mistyped pool label, so skipping it for
-            # schedule-only workflows left bump.yml and ci-deep.yml (six
-            # selectors) with no label checking anywhere. Measured 2026-08-02:
-            # `builder02` -> `buidler02` in build-test.yml was reported, the
-            # same edit in bump.yml and ci-deep.yml was silent on both this
-            # check and actionlint.
-            #
-            # A typo here does not fail at lint time or at dispatch time. It
-            # fails as a queued job that never picks up a runner, on a weekly
-            # schedule nobody is watching.
+            # Every selector here is a `fromJSON(...)` expression, so actionlint
+            # goes QUIET on all of them -- and silence reads exactly like a pass.
+            # What this catches is a selector that drifted from the approved form,
+            # on a schedule nobody is watching: a job that never picks up a runner.
             errors.append(
-                f"{path.name}:{job} has runs-on: {runner} -- not an approved "
+                f"{path.name}:{job} has runs-on: {runner} -- not the approved "
                 "selector. This workflow is not PR-reachable, so the finding is "
-                "about the LABELS, not fork trust: nothing else validates them "
-                "(actionlint skips non-literal runs-on) and an unknown label is "
-                "a job that never starts "
-                "(see TRUST_SPLITS in ci/linter/workflow_policy.py)"
+                "about the SELECTOR SHAPE, not fork trust: nothing else "
+                "validates it (actionlint skips non-literal runs-on) and a "
+                "drifted selector is a job that never starts "
+                "(see APPROVED_SELECTOR in ci/linter/workflow_policy.py)"
             )
     return report(
         "lint-ci-runners",
         errors,
-        "fork PRs stay on hosted runners; trusted events reach self-hosted",
+        "no pull_request_target; every runs-on is hosted or the vars.POOL selector",
     )
 
 
@@ -300,7 +278,26 @@ def _body(node: dict) -> str:
     to yield ZERO jobs and a cheerful "no runtime-bearing jobs" -- and a port
     mentioned only in a comment no longer counts as a declaration.
     """
-    return yaml.safe_dump(node, default_flow_style=False, sort_keys=False)
+    dumped = yaml.safe_dump(
+        node, default_flow_style=False, sort_keys=False, width=float("inf")
+    )
+    # Shell comments inside a `run:` block survive the YAML round-trip, so prose
+    # that merely NAMES the driver used to make a job runtime-bearing and demand
+    # a band. Strip comments and non-binding invocations before the substring
+    # questions below are asked.
+    #
+    # Split on ESCAPED newlines as well as real ones. safe_dump folds a
+    # multi-line `run:` into one quoted scalar containing literal "\n", so a
+    # naive per-dumped-line strip cuts at the first '#' and discards every real
+    # command after it -- including the `--port $TEST_BASE_PORT` that proves a
+    # job is wired. That direction fails OPEN, which is the worse one.
+    kept = []
+    for line in re.split(r"\\n|\n", dumped):
+        code = line.split("#", 1)[0]
+        if NON_BINDING_RE.search(code):
+            continue
+        kept.append(code)
+    return "\n".join(kept)
 
 
 def _steps(node: dict) -> list[str]:
@@ -338,7 +335,14 @@ def _order_finding(where: str, node: dict) -> str | None:
     # Index order cannot separate those, so fall back to position within the text.
     if first_bind == verify:
         run = runs[verify]
-        if run.index(BAND_VERIFIER) < BINDER_RE.search(run).start():
+        # Bound to a local so the None case is handled rather than assumed.
+        # first_bind == verify means BINDER_RE already matched this step, so
+        # `bind` cannot be None in practice -- but calling .start() straight off
+        # the search result makes that an invariant mypy cannot see, and a
+        # future edit to BINDER_RE would turn it into an AttributeError inside a
+        # linter: exit 2 "could not run" for what is really a clean step.
+        bind = BINDER_RE.search(run)
+        if bind is None or run.index(BAND_VERIFIER) < bind.start():
             return None
         return (
             f"{where} binds the band earlier in the same step than it runs "
@@ -402,6 +406,46 @@ def check_ports() -> int:
             else:
                 bands[port] = where
 
+            # The same requirement for a `prove` binder. Test::Nginx reads
+            # TEST_NGINX_PORT and knows nothing about TEST_BASE_PORT, so a job
+            # can declare a unique band, satisfy every check above, and still
+            # bind 1984. Distinct from the driver case only in which variable
+            # carries the value: there it is an argument, here an env var.
+            if PROVE_RE.search(body):
+                nginx_port = re.search(
+                    r"(?m)^\s*TEST_NGINX_PORT:\s*[\"']?([^\"'\n]+)", body
+                )
+                # Either spelling is correct: an expression referring to the
+                # band, or the literal band value. What matters is that the
+                # number prove binds is the one this job declared -- a
+                # TEST_NGINX_PORT naming some OTHER port is the same defect as
+                # not setting it at all.
+                wired = nginx_port is not None and (
+                    "TEST_BASE_PORT" in nginx_port.group(1)
+                    or nginx_port.group(1).strip() == port
+                )
+                # TEST_NGINX_RANDOMIZE is the one case where a runtime-bearing
+                # job legitimately does NOT bind its declared band. It is what
+                # makes `prove -jN` safe: Test::Nginx's Util.pm gen_rand_port
+                # picks a port PER PARALLEL JOB and binds only ports it has
+                # proved free, so pinning TEST_NGINX_PORT would re-share the
+                # resource the randomization just separated. The band is still
+                # declared and still swept, which is what reserves the job's
+                # territory on the shared runner.
+                #
+                # Reported by the nginx-cache-turbo-module adoption 2026-08-10;
+                # that repo's prove job randomizes and this one does not, so the
+                # gap was invisible here.
+                if re.search(r"(?m)^\s*TEST_NGINX_RANDOMIZE:", body):
+                    wired = True
+                if not wired:
+                    errors.append(
+                        f"{where} declares TEST_BASE_PORT but never passes it "
+                        "to prove as TEST_NGINX_PORT -- Test::Nginx does not "
+                        "read TEST_BASE_PORT, so it would bind its 1984 "
+                        "default anyway"
+                    )
+
             # A declared band that is not passed through is decoration: the
             # driver still binds its default.
             if starts_runtime and "--port" not in body:
@@ -433,8 +477,8 @@ def check_docs() -> int:
     """Every workflow is documented, and every documented workflow exists.
 
     The drift this catches is silent in both directions and neither direction
-    fails anything else: a workflow added without a README row is a gate nobody
-    knows exists (so nobody notices when it is later removed), and a README row
+    fails anything else: a workflow added without a row in the text is a gate nobody
+    knows exists (so nobody notices when it is later removed), and a row
     for a deleted workflow is a badge that 404s and a claim of coverage the repo
     does not have. Structural facts only -- deliberately NOT exact job counts or
     durations, which are the brittle claims that get a drift check deleted.
@@ -445,13 +489,17 @@ def check_docs() -> int:
         print("lint-docs-drift: no README.md", file=sys.stderr)
         return 2
     text = readme.read_text(encoding="utf-8")
+    # The README is for users of the module; the CI text is in a file of its own.
+    ci_text = ROOT / ".github" / "CI.md"
+    if ci_text.is_file():
+        text += ci_text.read_text(encoding="utf-8")
 
     names = {p.name for p in workflows()}
     for name in sorted(names):
         if name not in text:
             errors.append(
                 f"{name} exists under .github/workflows/ but is not mentioned "
-                "in README.md -- an undocumented gate"
+                "in README.md or .github/CI.md -- an undocumented gate"
             )
     # Only PATH-QUALIFIED references. A bare "ci.yml" in prose could mean any
     # file; ".github/workflows/ci.yml" is unambiguously a claim that this repo
@@ -459,13 +507,13 @@ def check_docs() -> int:
     for ref in sorted(set(re.findall(r"\.github/workflows/([\w.-]+\.ya?ml)", text))):
         if ref not in names:
             errors.append(
-                f"README.md references .github/workflows/{ref}, which does not "
+                f"the text references .github/workflows/{ref}, which does not "
                 "exist -- a dead link or a stale badge"
             )
     return report(
         "lint-docs-drift",
         errors,
-        f"{len(names)} workflow(s), all documented in README.md",
+        f"{len(names)} workflow(s), all documented",
     )
 
 
@@ -489,9 +537,8 @@ def check_cadence() -> int:
     copied in from a repo with a different topology. Downstream this cost five
     stray post-merge runs across six of seven members before review caught it.
 
-    `schedule:` is explicitly allowed: codeql.yml and ci-deep.yml are reachable
-    both from ci.yml and on their own cadence, which is the intended shape and
-    not a duplicate run of the same tree.
+    `schedule:` is not a finding here: it does not run twice for one change. No
+    member has one today, because ci-deep.yml calls them all on its own schedule.
     """
     errors: list[str] = []
     for path in workflows():
@@ -663,12 +710,61 @@ def check_secrets() -> int:
     )
 
 
+def check_inputs() -> int:
+    """A number from `workflow_dispatch` reaches a member through fromJSON().
+
+    GitHub hands the inputs of a manual run over as strings, `type: number`
+    included. A member that declares the input as a number then refuses to
+    start: the run shows no job and no log for that call.
+
+    One shape only, a single fromJSON() around the whole value, also where an
+    input is just a condition: an expression is not worth parsing here.
+    """
+    errors: list[str] = []
+    numbers: dict[str, set[str]] = {}
+
+    for path in workflows():
+        node = (data := load(path)).get("on", data.get(True))
+        call = node.get("workflow_call") if isinstance(node, dict) else None
+        inputs = call.get("inputs") if isinstance(call, dict) else None
+        numbers[path.name] = {
+            name
+            for name, spec in (inputs or {}).items()
+            if isinstance(spec, dict) and spec.get("type") == "number"
+        }
+
+    for path in workflows():
+        data = load(path)
+        if "workflow_dispatch" not in events(data):
+            continue
+        for job, spec in jobs(data):
+            uses = spec.get("uses")
+            if not isinstance(uses, str) or not uses.startswith("./"):
+                continue
+            passed = spec.get("with") or {}
+            for name in sorted(
+                numbers.get(uses.rsplit("/", 1)[1], set()) & set(passed)
+            ):
+                value = str(passed[name])
+                wrapped = re.fullmatch(r"\$\{\{\s*fromJSON\([^()]*\)\s*\}\}", value)
+                if re.search(r"\binputs\b", value) and not wrapped:
+                    errors.append(
+                        f"{path.name} job `{job}` passes `{name}` as text -- "
+                        "wrap the whole expression in fromJSON()"
+                    )
+
+    return report(
+        "lint-ci-inputs", errors, "every number of a manual run goes through fromJSON"
+    )
+
+
 COMMANDS = {
     "runners": check_runners,
     "ports": check_ports,
     "docs": check_docs,
     "cadence": check_cadence,
     "secrets": check_secrets,
+    "inputs": check_inputs,
 }
 
 

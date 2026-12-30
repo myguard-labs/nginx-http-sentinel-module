@@ -11,6 +11,9 @@ __pycache__/
 .codex-*.txt
 ci/t/servroot/
 
+ci/tests/unit/test_scan
+ci/tests/unit/test_score
+
 # fuzzing: track hand-written named seed corpus files (.txt/.bin) and crash
 # repros; ignore built binaries and hash-named units libFuzzer generates.
 # Binaries now build into the top-level ci/fuzz/ dir (directory normalisation).
@@ -18,6 +21,7 @@ ci/fuzz/fuzz_feed
 ci/fuzz/fuzz_botua
 ci/fuzz/fuzz_ja4h_canon
 ci/fuzz/corpus-min/
+ci/fuzz/work/
 ci/fuzz/crash-*
 ci/fuzz/corpus/*/*
 !ci/fuzz/corpus/*/*.txt

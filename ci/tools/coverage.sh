@@ -118,11 +118,6 @@ GCOVR_ARGS=(
     # Only the module's own sources. See the header for why an unfiltered run
     # is worse than useless here.
     --filter "$ROOT/src/"
-    # Sentinel uses nginx's header-only CRC helpers. Their generated arcs name
-    # src/core/ngx_crc32.h relative to the nginx tree, which gcovr tries to
-    # resolve before applying the module-only filter. Ignore only that missing
-    # working-directory class; malformed/corrupt coverage data still blocks.
-    --gcov-ignore-errors=no_working_dir_found
     --branches
     --print-summary
     --html-details "$OUT/index.html"
@@ -137,11 +132,14 @@ fi
 # point -- a line reached only by the unit harness is still reached.
 # --object-directory, not --gcov-object-directory: the latter was only added in
 # gcovr 7.0 as an alias for this one, and an unknown option is a hard argparse
-# failure, not a warning. The fork arm of this job runs on ubuntu-latest, whose
-# gcovr is older than the self-hosted runner's -- so the newer spelling would
-# fail exactly on the runner nobody watches. Both spellings work on 7.x.
+# failure, not a warning. Without the POOL variable this job runs on
+# ubuntu-latest, whose gcovr is older than the self-hosted runner's -- so the
+# newer spelling would fail exactly on the runner nobody watches. Both spellings work on 7.x.
+# $BUILD, not $OBJDIR: the compiler ran there, and the module uses inline functions
+# of nginx headers, named relative to it. --gcov-ignore-errors=no_working_dir_found
+# is no way out, it leaves the lines of that object out of the report.
 gcovr "${GCOVR_ARGS[@]}" \
-    --object-directory "$OBJDIR" \
+    --object-directory "$BUILD" \
     "$OBJDIR" "$ROOT/ci/tests/unit"
 
 echo

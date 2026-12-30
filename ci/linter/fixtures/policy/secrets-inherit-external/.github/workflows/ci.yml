@@ -3,5 +3,5 @@ on:
   pull_request:
 jobs:
   release:
-    uses: myguard-labs/shared-workflows/.github/workflows/release.yml@v1
+    uses: slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@v2.1.0
     secrets: inherit

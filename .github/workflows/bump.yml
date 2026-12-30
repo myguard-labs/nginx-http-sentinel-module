@@ -1,26 +1,16 @@
-# sync-sha: 2d5c4825615083d0a53f76f5a4149ba0d9f7802e20a7ee178fede9a95c9f9703
+# sync-sha: a175168373be6d5ba7333cde6b13d7e2ff506baabdbba651b3bc490f5260a198
 name: Bump versions
 
-# Weekly: check nginx.org/angie.software for newer releases than what's
-# pinned, move every GitHub Action sha pin and pinned linter version to its
-# newest release, and pull the vendored nginx-tests submodule to upstream HEAD.
-# ci/tools/bump-versions.sh does the actual work (also runnable locally with
-# --dry-run to preview).
-# Opens a PR rather than pushing straight to main -- main carries a
-# required-pull-request ruleset with no bypass actor, so a direct push is
-# always rejected (GH013). The bot pushes a branch and opens a PR via
-# BUMP_PR_TOKEN (a classic PAT -- the default GITHUB_TOKEN cannot create
-# PRs on myguard-labs repos). Normal review/required-checks gate the merge.
+# Weekly: move every pin (nginx, Angie, actions, linters, the nginx-tests
+# submodule) to its newest release and open a pull request. The work is in
+# ci/tools/bump-versions.sh, which also runs locally (--dry-run).
 #
-# BUMP_PR_TOKEN authenticates BOTH halves: gh (via GH_TOKEN) for the PR, and
-# git (via GIT_ASKPASS) for the branch push.
-#
-# Action pins (keep in sync with build-test.yml):
-# actions/checkout@v5 -> 93cb6efe18208431cddfb8368fd83d5badbf9bfd
+# BUMP_PR_TOKEN is a personal token: the default GITHUB_TOKEN cannot open pull
+# requests here. gh gets it as GH_TOKEN, git through GIT_ASKPASS.
 
 on:
   schedule:
-    # Weekly, Tuesday 04:00 UTC; avoids the monthly ci-deep day-6 lane.
+    # Tuesday, so that it is not on the same day as most other weekly jobs.
     - cron: "0 4 * * 2"
   workflow_dispatch: {}
 
@@ -34,7 +24,7 @@ permissions:
 jobs:
   bump:
     name: Bump nginx/angie/action/linter pins
-    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","builder02","lxc"]') }}
+    runs-on: ${{ fromJSON(!github.event.pull_request.head.repo.fork && vars.POOL || '["ubuntu-latest"]') }}
     timeout-minutes: 15
     steps:
       - name: Checkout
