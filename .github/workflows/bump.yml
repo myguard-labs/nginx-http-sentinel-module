@@ -1,12 +1,13 @@
-# sync-sha: a175168373be6d5ba7333cde6b13d7e2ff506baabdbba651b3bc490f5260a198
+# sync-sha: 4441ee9e0d6b5ed9c59eb749b34e397e0710d8ce0fabdd2e64b9610019cf11ba
 name: Bump versions
 
 # Weekly: move every pin (nginx, Angie, actions, linters, the nginx-tests
 # submodule) to its newest release and open a pull request. The work is in
 # ci/tools/bump-versions.sh, which also runs locally (--dry-run).
 #
-# BUMP_PR_TOKEN is a personal token: the default GITHUB_TOKEN cannot open pull
-# requests here. gh gets it as GH_TOKEN, git through GIT_ASKPASS.
+# The default token cannot create a pull request here, so BUMP_PR_TOKEN (a classic
+# PAT) does that and signs in to the API. ci/tools/open-bump-pr.sh makes the commit
+# through the API, so that GitHub signs it. Review and the normal checks gate the merge.
 
 on:
   schedule:
@@ -45,53 +46,7 @@ jobs:
           GH_TOKEN: ${{ secrets.BUMP_PR_TOKEN }}
         run: bash ci/tools/bump-versions.sh
 
-      - name: Open PR if anything changed
+      - name: Open a pull request
         env:
           GH_TOKEN: ${{ secrets.BUMP_PR_TOKEN }}
-          BUMP_PR_TOKEN: ${{ secrets.BUMP_PR_TOKEN }}
-        run: |
-          set -euo pipefail
-          if [ -z "$(git status --porcelain)" ]; then
-            echo "nothing changed, skipping PR"
-            exit 0
-          fi
-          branch="bump/versions-$(date -u +%Y%m%d)"
-          git config user.name "myguard-bump-bot"
-          git config user.email "actions@users.noreply.github.com"
-          git checkout -b "$branch"
-          git add -A
-          git commit -m "chore: bump nginx/angie/action/linter pins
-
-          Automated weekly version check (ci/tools/bump-versions.sh)."
-          # persist-credentials is false, so the checkout leaves no git
-          # credential behind and a plain `git push` prompts for a username.
-          # GH_TOKEN authenticates gh but not git, so hand git its own
-          # credential via the askpass helper -- keeps the token out of argv
-          # and out of .git/config, unlike an inline x-access-token@ URL.
-          git config credential.helper ''
-          askpass="$(mktemp)"
-          cat > "$askpass" <<'ASKPASS'
-          #!/bin/sh
-          case "$1" in
-            Username*) echo x-access-token ;;
-            *) printf '%s' "$BUMP_PR_TOKEN" ;;
-          esac
-          ASKPASS
-          chmod 700 "$askpass"
-          # Force-push: the branch name is date-based, so a same-day re-run
-          # (a manual dispatch, or a retry after a failure) collides with the
-          # branch the earlier run created and is otherwise rejected
-          # non-fast-forward. The branch is bot-owned and disposable.
-          GIT_ASKPASS="$askpass" git push --force-with-lease origin "$branch"
-          rm -f "$askpass"
-          # An open PR for this branch may already exist from that earlier
-          # run; the push above has refreshed it, so there is nothing to do.
-          if [ -n "$(gh pr list --head "$branch" --state open --json number -q '.[0].number')" ]; then
-            echo "PR for $branch already open, refreshed by the push"
-            exit 0
-          fi
-          gh pr create \
-            --title "chore: bump nginx/angie/action/linter pins ($(date -u +%Y-%m-%d))" \
-            --body "Automated weekly version check (ci/tools/bump-versions.sh). Review the diff and let required CI checks gate the merge." \
-            --base master \
-            --head "$branch"
+        run: ci/tools/open-bump-pr.sh
