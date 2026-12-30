@@ -736,4 +736,4 @@ Build/test standalone: `bash ci/tools/ci-build.sh`.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+BSD-2-Clause — see [LICENSE](LICENSE).

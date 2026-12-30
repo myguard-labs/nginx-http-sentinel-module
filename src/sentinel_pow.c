@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2026 Eilander
- * SPDX-License-Identifier: MIT
+ * SPDX-License-Identifier: BSD-2-Clause
  *
  * sentinel_pow.c — built-in proof-of-work challenge for CHALLENGE-band verdicts.
  *

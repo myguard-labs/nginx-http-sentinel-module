@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2026 Eilander
- * SPDX-License-Identifier: MIT
+ * SPDX-License-Identifier: BSD-2-Clause
  *
  * sentinel_shm.c — rbtree + slab + LRU shared-memory zone for sentinel.
  * Absorbed from ngx_http_error_abuse_module (init_zone, rbtree_insert patterns).

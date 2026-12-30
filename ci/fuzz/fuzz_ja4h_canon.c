@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2026 Eilander
- * SPDX-License-Identifier: MIT
+ * SPDX-License-Identifier: BSD-2-Clause
  *
  * fuzz_ja4h_canon.c -- libFuzzer target for the JA4H canonical-string builder.
  *

@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2026 Eilander
- * SPDX-License-Identifier: MIT
+ * SPDX-License-Identifier: BSD-2-Clause
  *
  * sentinel_fcrdns.c — Forward-Confirmed reverse-DNS verification for
  *                     self-declaring crawlers (Googlebot, Bingbot, ...).
