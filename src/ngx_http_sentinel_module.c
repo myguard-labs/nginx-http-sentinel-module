@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2026 Eilander
- * SPDX-License-Identifier: MIT
+ * SPDX-License-Identifier: BSD-2-Clause
  *
  * ngx_http_sentinel_module.c — core: conf, PREACCESS handler, variables,
  * directives for ngx_http_sentinel_module.

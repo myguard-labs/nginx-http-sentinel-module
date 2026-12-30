@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2026 Eilander
- * SPDX-License-Identifier: MIT
+ * SPDX-License-Identifier: BSD-2-Clause
  *
  * sentinel_ja4tsig.c — JA4T (TCP/transport) fingerprint deny-list signal for
  *                      ngx_http_sentinel_module.

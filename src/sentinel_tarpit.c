@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2026 Eilander
- * SPDX-License-Identifier: MIT
+ * SPDX-License-Identifier: BSD-2-Clause
  *
  * sentinel_tarpit.c — Phase 2 tarpit: drip-write connection holder.
  *

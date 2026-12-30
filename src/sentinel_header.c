@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2026 Eilander
- * SPDX-License-Identifier: MIT
+ * SPDX-License-Identifier: BSD-2-Clause
  *
  * sentinel_header.c — request-header anomaly heuristics for
  *                     ngx_http_sentinel_module.

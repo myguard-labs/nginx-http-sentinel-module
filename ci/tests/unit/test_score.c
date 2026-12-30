@@ -14,7 +14,7 @@
  * functions directly, hence this separate driver.  ci/tests/unit/run.sh builds
  * and runs it.
  *
- * Copyright (c) 2026 Eilander — MIT
+ * Copyright (c) 2026 Eilander — BSD-2-Clause
  */
 
 #include <stddef.h>

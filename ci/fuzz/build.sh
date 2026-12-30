@@ -1,6 +1,6 @@
 #!/bin/sh
 # Copyright (c) 2026 Eilander
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: BSD-2-Clause
 #
 # ci/fuzz/build.sh -- Build all libFuzzer targets for ngx_http_sentinel_module.
 #
