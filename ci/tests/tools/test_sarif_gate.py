@@ -35,6 +35,8 @@ class Gate(unittest.TestCase):
             '{"runs": []}',
             '{"runs": [{"results": null}]}',
             '{"runs": [{}]}',
+            '{"runs": [{"results": {}}]}',
+            '{"runs": [{"results": ""}]}',
         )
         for text in ("", "not json", "[]", "{}", *never_began):
             self.assertEqual(self.verdict(text), 2, text)

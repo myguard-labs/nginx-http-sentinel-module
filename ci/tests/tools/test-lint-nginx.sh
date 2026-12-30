@@ -6,6 +6,9 @@
 # module's own headers, but a chain that starts with another nginx header, or
 # ends at a missing one, is a finding.
 set -euo pipefail
+# A commit hook exports GIT_DIR: without this the fixture commits go to the real repository.
+# shellcheck disable=SC2046 # one name for each word
+unset $(git rev-parse --local-env-vars)
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 work="$(mktemp -d)"

@@ -66,10 +66,10 @@ class PolicyError(Exception):
 # none can be mistyped here. A wrong label in the variable itself still makes jobs
 # queue forever, and nothing in this repository can see that.
 #
-# A pull request from a fork never gets the pool: the build host is persistent and
-# shared. The approval setting for fork pull requests decides only when their code
-# runs, not where, and it can change without a commit. On other events `fork` is
-# null. `pull_request_target` stays banned in check_runners().
+# This keeps a pull request from a fork off the pool as long as it leaves the
+# workflows alone: GitHub runs the copy of the fork, which can name another runner.
+# The approval setting for fork pull requests is what protects the build host. On
+# other events `fork` is null. `pull_request_target` stays banned in check_runners().
 APPROVED_SELECTOR = "${{ fromJSON(!github.event.pull_request.head.repo.fork && vars.POOL || '[\"ubuntu-latest\"]') }}"
 
 HOSTED = re.compile(r"ubuntu-(?:latest|[0-9]+\.[0-9]+)")
@@ -293,7 +293,8 @@ def _body(node: dict) -> str:
     # job is wired. That direction fails OPEN, which is the worse one.
     kept = []
     for line in re.split(r"\\n|\n", dumped):
-        code = line.split("#", 1)[0]
+        # Not the # in "a#b" or "# x".
+        code = re.split(r"(?<![^\s;&|()])#", line, maxsplit=1)[0]
         if NON_BINDING_RE.search(code):
             continue
         kept.append(code)

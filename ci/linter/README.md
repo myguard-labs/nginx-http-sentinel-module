@@ -80,9 +80,8 @@ externally-managed, so a bare `pip3 install` fails and
 `--break-system-packages` is a worse answer than a venv per tool.
 
 ```sh
-pipx install 'ruff==0.16.1'         # pinned to the CI version on purpose
-pipx install 'semgrep==1.169.0'     # pinned to the CI version on purpose
-pipx install 'zizmor==1.33.1'       # GitHub Actions security audit
+# the versions that CI has
+grep -oE '(ruff|semgrep|zizmor)==[0-9.]+' ci/linter/install-linters.sh | xargs -n1 pipx install --force
 ```
 
 They are pinned because an unpinned upgrade changes findings under you and local

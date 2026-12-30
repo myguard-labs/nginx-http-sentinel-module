@@ -24,6 +24,8 @@ def results(report):
     """
     if not report["runs"]:
         raise ValueError("no runs")
+    if not all(isinstance(run["results"], list) for run in report["runs"]):
+        raise TypeError("results is not a list")
     return [r for run in report["runs"] for r in run["results"]]
 
 
