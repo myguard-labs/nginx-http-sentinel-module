@@ -28,7 +28,8 @@
 # shellcheck source=ci/linter/lib.sh
 . "$(git rev-parse --show-toplevel)/ci/linter/lib.sh"
 
-mapfile -t FILES < <(lint_files '^src/.*\.[ch]$' "$@")
+FILES=()
+lint_files_into FILES '^src/.*\.[ch]$' "$@"
 [ "${#FILES[@]}" -gt 0 ] || { echo "lint-nginx: no C files to check"; exit 0; }
 
 echo "lint-nginx: ${#FILES[@]} file(s)"
@@ -105,10 +106,23 @@ for f in "${FILES[@]}"; do
         # the FIRST ngx_ include, not a fixed head -N window: these files open
         # with a long licence/design comment that would push the includes out
         # of any window and make the check vacuous.
-        # Angle brackets only: a local "ngx_http_<mod>_*.h" is this module's
-        # own header and carries its own ngx_config.h include -- matching it
-        # here reported every well-formed file.
-        first_ngx=$(grep -nE '^[[:space:]]*#[[:space:]]*include[[:space:]]*<ngx_' "$f" | head -1 || true)
+        # Either spelling. A file that opens with its module's own header is fine
+        # when that header, or the local header IT opens with, leads with
+        # <ngx_config.h>: follow local includes, a few levels at most.
+        look="$f" first_ngx=""
+        for _ in 1 2 3 4 5; do
+            hit=$(grep -nEo '^[[:space:]]*#[[:space:]]*include[[:space:]]*(<ngx_[^>]*>|"ngx_[^"]*")' "$look" | head -1 || true)
+            [ "$look" != "$f" ] || first_ngx="$hit"
+            case "$hit" in
+                *[\<\"]ngx_config.h[\>\"]) first_ngx=""; break ;;
+                *'"'*) # As the compiler looks: beside the including file, then -I src.
+                       name=$(printf '%s' "$hit" | sed -E 's/[^"]*"([^"]+)".*/\1/')
+                       if [ -f "$(dirname "$look")/$name" ]; then look="$(dirname "$look")/$name"
+                       elif [ -f "src/$name" ]; then look="src/$name"
+                       else break; fi ;;
+                *) break ;;
+            esac
+        done
         if [ -n "$first_ngx" ] && ! printf '%s' "$first_ngx" | grep -q 'ngx_config\.h'; then
             printf '  %s:    [include: ngx_config.h must be the first ngx_ include]\n' \
                    "$f:${first_ngx%%:*}"

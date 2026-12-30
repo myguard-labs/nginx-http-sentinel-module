@@ -204,7 +204,7 @@ fi
 # default CFLAGS, so -Wshadow here turns shadow warnings in ANGIE's sources
 # (ngx_http_client_module.c, ngx_http_prometheus_module.c) into hard build
 # failures in code we neither own nor patch. Our own sources ARE kept clean
-# under -Wshadow -Werror by the "Strict module compile" step in build-test.yml,
+# under -Wshadow -Werror by ci/tools/check-module.sh,
 # which applies the full strict set to src/*.c alone -- that is the right place
 # for it, and the reason this list is the laxer one.
 CC_OPT="-g -Wall -Wextra"
@@ -262,8 +262,11 @@ fi
 # Link time is a rounding error on a module this small, but a real module with
 # a heavy scan core links a much bigger .so -- and this template exists to be
 # cloned. Skipped under asan: the sanitizer runtimes want the default linker.
+# Run it rather than look for it: a mold whose shared library is gone after an
+# upgrade is still on PATH, and configure then fails with "invalid value in
+# --with-ld-opt" instead of falling back to the default linker.
 if [ "$NO_CACHE" != "1" ] && [ "$MODE" != "asan" ] \
-   && command -v mold >/dev/null 2>&1; then
+   && mold --version >/dev/null 2>&1; then
     LD_OPT="$LD_OPT -fuse-ld=mold"
 fi
 
@@ -274,8 +277,10 @@ cd "$SRCDIR"
 # compile it precedes, and ccache cannot touch it. Skip it when the resulting
 # objs/Makefile was produced by an identical invocation. Keying on the exact
 # argv (not just the version) is what makes this safe: change a flag, change
-# the stamp, get a reconfigure.
+# the stamp, get a reconfigure. The module's config names its sources, so its
+# digest counts too.
 CONF_ARGS="--with-compat --with-cc=${WITH_CC} --with-cc-opt=${CC_OPT} --with-ld-opt=${LD_OPT} ${ADD_MODULE}"
+CONF_ARGS+=" config=$(sha256sum "$MODULE_DIR/config" | cut -d' ' -f1)"
 STAMP="objs/.conf-stamp"
 
 # --- eatmydata -----------------------------------------------------------
@@ -313,7 +318,7 @@ fi
 
 if [ "$NO_CACHE" != "1" ] && [ -f objs/Makefile ] && [ -f "$STAMP" ] \
    && [ "$(cat "$STAMP")" = "$CONF_ARGS" ]; then
-    echo "configure: cached (identical flags) -- skipping"
+    echo "configure: cached (identical flags and config) -- skipping"
 else
     $EATMYDATA ./configure \
         --with-compat \

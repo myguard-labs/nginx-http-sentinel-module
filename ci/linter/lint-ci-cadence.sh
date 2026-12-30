@@ -16,8 +16,8 @@
 # and the only evidence is the runner bill plus a README whose description of
 # what runs when has quietly stopped being true.
 #
-# `schedule:` is allowed on a member -- codeql.yml and ci-deep.yml are reached
-# from ci.yml AND on their own cadence, which is the intended shape.
+# `schedule:` on a member is not a finding here, but no member needs one:
+# ci-deep.yml calls them all on its own schedule.
 #
 # Usage: ci/linter/lint-ci-cadence.sh [files...]   Env: LINT_MODE=staged|all
 # Extend: the single-orchestrator topology this assumes is ci.yml; a module that
@@ -27,7 +27,8 @@
 # shellcheck source=ci/linter/lib.sh
 . "$(git rev-parse --show-toplevel)/ci/linter/lib.sh"
 
-mapfile -t FILES < <(lint_files '^\.github/workflows/.*\.ya?ml$' "$@")
+FILES=()
+lint_files_into FILES '^\.github/workflows/.*\.ya?ml$' "$@"
 [ "${#FILES[@]}" -gt 0 ] || { echo "lint-ci-cadence: no workflow files to check"; exit 0; }
 
 need python3 "apt-get install python3"

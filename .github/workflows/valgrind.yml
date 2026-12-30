@@ -1,19 +1,16 @@
-# sync-sha: 8320ec396ce537c6333bbc70fb9aa471df9e35c9517f9dbfbea7664611d9beb4
+# sync-sha: a812e079d511771fe34110ce8672704b7a2d0a098d2b4792aad248e5a3e376c6
 name: Valgrind
 
-# Valgrind memcheck lite soak on every PR/push — 60s memcheck soak of the debug
-# nginx + module build. The full memcheck + helgrind soak (600s each) lives in
-# ci-deep.yml (monthly cron + workflow_dispatch).
-#
-# Action pins (keep in sync with build-test.yml header):
-# actions/checkout@v5        -> 93cb6efe18208431cddfb8368fd83d5badbf9bfd
-
-env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+# A request storm under Memcheck and one under Helgrind. Only in CI Deep.
+# Memcheck sees uninitialised reads, which ASan does not. Helgrind sees lock order
+# and races between threads, not between worker processes.
 
 on:
-  workflow_call: {}
-  workflow_dispatch: {}
+  workflow_call:
+    inputs:
+      soak_seconds:
+        type: number
+        default: 600
 
 concurrency:
   group: valgrind-${{ github.workflow }}-${{ github.ref }}
@@ -23,15 +20,24 @@ permissions:
   contents: read
 
 jobs:
-  memcheck-lite:
-    name: Memcheck lite (60s soak)
-    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","builder02","lxc"]') }}
-    timeout-minutes: 45
+  soak:
+    name: ${{ matrix.tool }}
+    runs-on: ${{ fromJSON(!github.event.pull_request.head.repo.fork && vars.POOL || '["ubuntu-latest"]') }}
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - tool: Memcheck
+            switch: USE_VALGRIND
+            port: '20000'
+          - tool: Helgrind
+            switch: USE_HELGRIND
+            port: '20100'
     env:
-      TEST_BASE_PORT: "19800"
+      TEST_BASE_PORT: ${{ matrix.port }}
     steps:
-      - name: Checkout module
-        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
         with:
           persist-credentials: false
 
@@ -40,26 +46,27 @@ jobs:
 
       - name: Install dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            build-essential clang curl libpcre2-dev libssl-dev zlib1g-dev \
-            libhiredis-dev valgrind
+          sudo apt-get -o DPkg::Lock::Timeout=120 update
+          sudo apt-get -o DPkg::Lock::Timeout=120 install -y \
+            build-essential curl libpcre2-dev libssl-dev zlib1g-dev libhiredis-dev valgrind
 
-      - name: Verify memcheck port band is free
+      - name: The ports are free
         run: bash ci/tools/max-port.sh "$TEST_BASE_PORT"
 
       - name: Restore build caches
-        uses: ./.github/actions/build-cache
+        uses: ./.github/actions/build-cache # zizmor: ignore[self-repository] -- actionlint rejects $/
         with:
           mode: debug
           nginx-version: ${{ env.NGINX_VERSION }}
 
-      - name: Build debug nginx + module
+      - name: Build debug nginx and module
         run: bash ci/tools/ci-build.sh nginx "$NGINX_VERSION" debug
 
-      - name: Memcheck soak (60s @ 4 conc, WITH suppressions)
+      # soak.sh passes the suppressions and --error-exitcode=99.
+      - name: Request storm
         env:
-          USE_VALGRIND: "1"
+          SWITCH: ${{ matrix.switch }}
+          SECONDS_TO_SOAK: ${{ inputs.soak_seconds }}
         run: |
-          bash ci/tools/soak.sh \
-            "$GITHUB_WORKSPACE/.build/nginx-${NGINX_VERSION}-debug/objs/nginx" 60 4
+          export "$SWITCH=1"
+          bash ci/tools/soak.sh ".build/nginx-${NGINX_VERSION}-debug/objs/nginx" "$SECONDS_TO_SOAK" 4

@@ -148,6 +148,10 @@ policy_ 1 verify-after-bind ports
 # band left this check green.
 policy_ 1 prove-only-binder-exempt ports
 
+# A prove job may declare a unique band and still bind 1984: Test::Nginx reads
+# TEST_NGINX_PORT and has never heard of TEST_BASE_PORT.
+policy_ 1 prove-band-not-passed-through ports
+
 # A workflow_call member carrying its own `push:` runs twice per change and BOTH
 # runs are green, so nothing else in the toolchain notices. Every member here is
 # correct today, but only a per-file comment says so, and a comment does not
@@ -156,6 +160,10 @@ policy_ 1 prove-only-binder-exempt ports
 # above is equally consistent with "any second trigger is flagged".
 policy_ 1 member-with-push cadence
 policy_ 0 member-with-push-ok cadence
+
+# A manual run passes numbers as text, and the called workflow then never starts.
+policy_msg_ inputs-number-as-text inputs '2 finding'
+policy_ 0 inputs-number-ok inputs
 
 # The three ways a secret goes missing between a caller and a member, none of
 # which fails anything at the time it is introduced. `inherit` is green and
@@ -201,14 +209,10 @@ policy_ 1 secrets-undeclared secrets
 policy_ 1 secrets-required-not-wired secrets
 policy_ 0 secrets-typed-ok secrets
 
-# A mistyped pool label in a schedule-only workflow. The trust half of the
-# runners check does not apply to a workflow no fork can reach, and skipping it
-# used to skip the LABEL membership test with it -- while actionlint, the only
-# other thing that reads runner labels, stays silent on the `fromJSON(...)`
-# selectors this repo uses everywhere. Six selectors in bump.yml and ci-deep.yml
-# had no label checking at all. These two run as a PAIR: the -ok fixture is the
-# same file spelled correctly, and without it the red below is equally
-# consistent with "every non-PR-reachable workflow is now flagged".
+# A drifted selector in a schedule-only workflow: no fork reaches it, and
+# actionlint stays silent on `fromJSON(...)`, so nothing else would notice. The
+# -ok fixture is the same file with the approved selector; without it the red is
+# equally consistent with "every schedule-only workflow is flagged".
 policy_ 1 schedule-only-runner-labels runners
 policy_ 0 schedule-only-runner-labels-ok runners
 

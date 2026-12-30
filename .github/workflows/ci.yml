@@ -1,24 +1,15 @@
-# sync-sha: ec3ddfc79cf5d56de3b7f8faec7b1a539acb1fbcc2d33a4e9ca1c7c51fcc2af5
+# sync-sha: fa3c8ac7db3fad8f9de4d1eb30093a95b32fab52596a235416d573a908192df1
 name: CI
 
-# Single pull-request entry point and measured three-lane map.
+# The only workflow that a pull request starts: quick checks of what the change
+# touches, on nginx mainline. Every other server, soak, Valgrind, CodeQL, timed
+# fuzzing and coverage run in CI Deep (monthly and by hand).
 #
-# Source: run 31389208320, 2026-08-10. Re-derive with:
-#   gh run view 31389208320 --json jobs --jq \
-#     '.jobs[] | [.name,(((.completedAt|fromdate)-(.startedAt|fromdate))|tostring)+"s",.startedAt,.completedAt] | @tsv'
-# Six registered ci-ephemeral slots were active; /proc/loadavg was 1.45 when
-# the table was recorded. Hosted Lint and CodeQL are deliberately unlaned.
+# `code` is false for a documentation change, `source` also for a change that
+# cannot affect the module or its tests (ci/tools/ci-changes.sh). `gate` is the one
+# check to require in branch protection: it is red when a selected job did not pass.
 #
-# Lane A: Fuzzing 456s (longest-job budget; nothing chained behind it).
-# Lane B: Security Scanners 261s -> Build&Test 148s = 409s (47s headroom).
-# Lane C: A/UBSan 177s -> Valgrind 168s = 345s (111s headroom).
-#
-# Build&Test is elapsed workflow time: its internal Validation/Build/Test::Nginx
-# jobs fan out, then Runtime follows Build. At the lane-B handoff the observed
-# peak is five owned slots (Fuzzing + Valgrind + three Build&Test jobs), within
-# the six-slot pool. Follow-ups use !cancelled() so an unrelated failure or
-# skip in the lane head does not suppress them. Any lane change must update
-# this measurement comment in the same commit.
+# No push trigger: the merge commit is the tree that was tested here.
 
 on:
   pull_request:
@@ -26,6 +17,8 @@ on:
   workflow_dispatch: {}
 
 concurrency:
+  # A called workflow has the same github.workflow. Its group needs another
+  # prefix, or it would cancel this run.
   group: orchestrator-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
@@ -33,50 +26,62 @@ permissions:
   contents: read
 
 jobs:
-  build-test:
-    name: Build&Test
-    needs: security-scanners
-    if: ${{ !cancelled() }}
-    permissions:
-      contents: read
-    uses: ./.github/workflows/build-test.yml
-
-  asan:
-    name: A/UBSan
-    permissions:
-      contents: read
-    uses: ./.github/workflows/asan.yml
-
-  security-scanners:
-    name: Security Scanners
-    permissions:
-      contents: read
-    uses: ./.github/workflows/security-scanners.yml
-
-  fuzzing:
-    name: Fuzzing
-    permissions:
-      contents: read
-    uses: ./.github/workflows/fuzzing.yml
-
-  valgrind:
-    name: Valgrind
-    needs: asan
-    if: ${{ !cancelled() }}
-    permissions:
-      contents: read
-    uses: ./.github/workflows/valgrind.yml
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.changes.outputs.code }}
+      source: ${{ steps.changes.outputs.source }}
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          persist-credentials: false
+          fetch-depth: 2 # the merge commit and its base
+      - id: changes
+        run: ci/tools/ci-changes.sh
 
   lint:
     name: Lint
-    permissions:
-      contents: read
-    uses: ./.github/workflows/lint.yml
+    uses: ./.github/workflows/lint.yml # zizmor: ignore[self-repository] -- actionlint rejects $/
 
-  codeql:
-    name: CodeQL
-    permissions:
-      contents: read
-      security-events: write  # CodeQL uploads SARIF to code scanning.
-      actions: read           # CodeQL reads workflow metadata for analysis.
-    uses: ./.github/workflows/codeql.yml
+  build-test:
+    name: Build&Test
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
+    uses: ./.github/workflows/build-test.yml # zizmor: ignore[self-repository] -- actionlint rejects $/
+
+  security-scanners:
+    name: Security scanners
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
+    uses: ./.github/workflows/security-scanners.yml # zizmor: ignore[self-repository] -- actionlint rejects $/
+
+  asan:
+    name: A/UBSan
+    needs: changes
+    if: ${{ needs.changes.outputs.source == 'true' }}
+    uses: ./.github/workflows/asan.yml # zizmor: ignore[self-repository] -- actionlint rejects $/
+
+  fuzz-replay:
+    name: Fuzz replay
+    needs: changes
+    if: ${{ needs.changes.outputs.source == 'true' }}
+    uses: ./.github/workflows/fuzzing.yml # zizmor: ignore[self-repository] -- actionlint rejects $/
+
+  gate:
+    name: gate
+    needs: [changes, lint, build-test, security-scanners, asan, fuzz-replay]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          persist-credentials: false
+      - name: Every selected job passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: >-
+          printf '%s' "$NEEDS" | ci/tools/ci-gate.py
+          build-test=code security-scanners=code asan=source fuzz-replay=source

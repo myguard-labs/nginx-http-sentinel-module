@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build and run unit tests against the production sentinel scan translation unit.
+# Build and run the unit tests of the production scan and score sources.
 #
 # Usage: ci/tests/unit/run.sh [clean]
 # Environment: CC (default cc), NGINX_VERSION, NGINX_BUILD_MODE (default debug),
@@ -17,9 +17,10 @@ set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$DIR/../../.." && pwd)"
 BIN="$DIR/test_scan"
+SCORE="$DIR/test_score"
 
 if [ "${1:-}" = clean ]; then
-    rm -f "$BIN" "$DIR"/*.o "$DIR"/*.gcda "$DIR"/*.gcno
+    rm -f "$BIN" "$SCORE" "$DIR"/*.o "$DIR"/*.gcda "$DIR"/*.gcno
     exit 0
 fi
 
@@ -65,4 +66,11 @@ $CC "${NGX_CFLAGS[@]}" "${NGX_INCS[@]}" -c "$NGX_SRC/src/core/ngx_string.c" -o "
 $CC "${LINK_EXTRA[@]}" -o "$BIN" "$DIR/test_scan.o" "$DIR/sentinel_scan.o" \
     "$DIR/ngx_stubs.o" "$DIR/ngx_string.o"
 
+# test_score.c includes the production sentinel_score.c and brings its own stubs.
+# shellcheck disable=SC2086
+$CC "${OWN_CFLAGS[@]}" -I"$ROOT/src" -c "$DIR/test_score.c" -o "$DIR/test_score.o"
+# shellcheck disable=SC2086
+$CC "${LINK_EXTRA[@]}" -o "$SCORE" "$DIR/test_score.o"
+
 "$BIN"
+"$SCORE"

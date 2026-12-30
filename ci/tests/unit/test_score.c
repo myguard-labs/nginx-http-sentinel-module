@@ -11,8 +11,8 @@
  * the pure-arithmetic score functions can be compiled and tested in isolation.
  *
  * The Test::Nginx harness (ci/t/basic.t) is HTTP-based and cannot exercise pure C
- * functions directly, hence this separate driver.  ci-build.sh calls it via the
- * "unit" step after the module build.
+ * functions directly, hence this separate driver.  ci/tests/unit/run.sh builds
+ * and runs it.
  *
  * Copyright (c) 2026 Eilander — MIT
  */

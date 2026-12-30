@@ -3,11 +3,11 @@
 The positive control for `schedule-only-runner-labels`, and the reason that one
 means anything.
 
-Same shape — schedule-only, not reachable from any pull request — but the pool
-labels are spelled correctly and the selector is an approved `TRUST_SPLITS`
-entry. Expected: `runners` exit 0.
+Same shape — schedule-only, not reachable from any pull request — but the
+selector is the approved one: the pool read from `vars.POOL`, with a
+GitHub-hosted fallback. Expected: `runners` exit 0.
 
-Without this, a red on the typo fixture is equally consistent with "the label
+Without this, a red on the drift fixture is equally consistent with "the label
 check caught the typo" and "non-PR-reachable workflows are now flagged
 unconditionally". Those are different checks and only one of them is wanted; the
 pair separates them.

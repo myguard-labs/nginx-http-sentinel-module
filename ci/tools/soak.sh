@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #
-# Sustained sentinel soak for ngx_http_sentinel_module. LOCAL ONLY --
-# not wired into CI (CI's single-shot suite never churns the rbtree or
-# tarpit reserve/drip/cleanup cycle for minutes).
+# Sustained sentinel soak for ngx_http_sentinel_module. CI Deep runs it on the
+# ASan build and under Memcheck and Helgrind; the runtime suite never churns the
+# rbtree or the tarpit reserve/drip/cleanup cycle for minutes.
 #
 # Exercises the memory-heavy paths:
 #   - rbtree insert + LRU/TTL eviction churn (small zone, many distinct keys)
