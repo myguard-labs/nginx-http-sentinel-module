@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import atexit
+import collections.abc
 import concurrent.futures
 import http.client
 import os
@@ -1053,6 +1054,31 @@ def write_feed(path: pathlib.Path, content: str, mtime: float | None = None) -> 
         os.utime(path, (mtime, mtime))
 
 
+def scores_in_order(
+    log: pathlib.Path, *requests: collections.abc.Callable[[], object]
+) -> list[int]:
+    """Send the requests one by one; return the logged $sentinel_score of each.
+
+    A worker writes the log after the client has its answer, so with two workers
+    the lines of two requests may swap. Wait for one line before the next request.
+    """
+    scores: list[int] = []
+    for send in requests:
+        before = len(log.read_text().splitlines()) if log.exists() else 0
+        send()
+        deadline = time.monotonic() + 5
+        lines: list[str] = []
+        while len(lines) <= before:
+            if time.monotonic() > deadline:
+                raise AssertionError(
+                    f"{log.name}: no line for request {len(scores) + 1}"
+                )
+            time.sleep(0.01)
+            lines = log.read_text().splitlines() if log.exists() else []
+        scores.append(int(lines[-1].split()[1]))
+    return scores
+
+
 def cs_score(root: pathlib.Path) -> int:
     """Return the last logged $sentinel_score for /cs."""
     log = root / "logs" / "cs.log"
@@ -1900,29 +1926,18 @@ def main() -> int:
             # TEST 6: header-anomaly - a request with neither User-Agent nor
             # Accept must score >= sentinel_weight_header (default 25), while a
             # normal request (UA + Accept) scores 0 on the same location.
-            if fetch_bare(args.port, "/header") != 200:
-                raise AssertionError("/header (bare): expected 200 in shadow mode")
-            fetch(
-                args.port, "/header", extra_headers={"Accept": "text/html"}
-            )  # clean control
-            time.sleep(0.3)
+            # Both requests share the 127.0.0.1 identity, so any errrate carried over
+            # from TEST 5 is present in BOTH scores. The contribution of the header
+            # anomaly is therefore the DELTA.
+            def bare_header() -> None:
+                if fetch_bare(args.port, "/header") != 200:
+                    raise AssertionError("/header (bare): expected 200 in shadow mode")
 
-            header_log = root / "server" / "logs" / "header.log"
-            if not header_log.exists():
-                raise AssertionError("header.log not written")
-            hlines = [
-                ln.split()
-                for ln in header_log.read_text(encoding="utf-8").splitlines()
-                if ln.strip()
-            ]
-            if len(hlines) < 2:
-                raise AssertionError("header.log: expected >=2 lines")
-            # Both requests share the 127.0.0.1 identity, so any errrate carried
-            # over from TEST 5 is present in BOTH scores. The header-anomaly
-            # contribution is therefore the DELTA: the bare request must exceed
-            # the clean control by at least sentinel_weight_header (25).
-            anomalous_score = int(hlines[0][1])
-            clean_score = int(hlines[-1][1])
+            anomalous_score, clean_score = scores_in_order(
+                root / "server" / "logs" / "header.log",
+                bare_header,
+                lambda: fetch(args.port, "/header", {"Accept": "text/html"}),
+            )
             if anomalous_score - clean_score < 25:
                 raise AssertionError(
                     f"header-anomaly: bare request must exceed clean control by "
@@ -1933,25 +1948,11 @@ def main() -> int:
             # TEST 7: honeypot — a request to /trap must yield $sentinel_honeypot=1
             # and score == 90 (w_honeypot); a request to /safe must give
             # $sentinel_honeypot=0 and score == 0 (all other weights are zeroed).
-            fetch(args.port, "/honeypot-test/trap")
-            fetch(args.port, "/honeypot-test/safe")
-            time.sleep(0.3)
-
-            honeypot_log = root / "server" / "logs" / "honeypot.log"
-            if not honeypot_log.exists():
-                raise AssertionError("honeypot.log not written")
-            hplines = [
-                ln.split()
-                for ln in honeypot_log.read_text(encoding="utf-8").splitlines()
-                if ln.strip()
-            ]
-            if len(hplines) < 2:
-                raise AssertionError(
-                    f"honeypot.log: expected >= 2 lines, got {len(hplines)}"
-                )
-            # First line is /trap (honeypot hit); second is /safe (miss).
-            trap_score = int(hplines[0][1])
-            safe_score = int(hplines[1][1])
+            trap_score, safe_score = scores_in_order(
+                root / "server" / "logs" / "honeypot.log",
+                lambda: fetch(args.port, "/honeypot-test/trap"),
+                lambda: fetch(args.port, "/honeypot-test/safe"),
+            )
             if trap_score < 90:
                 raise AssertionError(
                     f"honeypot: /trap score must be >= 90 (w_honeypot); "
@@ -1969,24 +1970,10 @@ def main() -> int:
             # the 4th request sees count=3 (records from req 1,2,3) and the zone
             # marks the identity blocked -> velocity_exceeded=1 -> score >= 30.
             # Send 6 to give a clear margin.
-            for _ in range(6):
-                fetch(args.port, "/velocity-test")
-            time.sleep(0.3)
-
-            vel_log = root / "server" / "logs" / "velocity.log"
-            if not vel_log.exists():
-                raise AssertionError("velocity.log not written")
-            vlines = [
-                ln.split()
-                for ln in vel_log.read_text(encoding="utf-8").splitlines()
-                if ln.strip()
-            ]
-            if len(vlines) < 4:
-                raise AssertionError(
-                    f"velocity.log: expected >= 4 lines, got {len(vlines)}"
-                )
-            # The last line (6th request) should have score >= 30 (velocity_exceeded=1).
-            last_vel_score = int(vlines[-1][1])
+            last_vel_score = scores_in_order(
+                root / "server" / "logs" / "velocity.log",
+                *[lambda: fetch(args.port, "/velocity-test")] * 6,
+            )[-1]
             if last_vel_score < 30:
                 raise AssertionError(
                     f"TEST 8 velocity: last request score must be >= 30 "
@@ -2067,26 +2054,12 @@ def main() -> int:
             # flagged list) must score >= w_asn (35); X-Test-ASN: 64500 (not in
             # the list) and a request with no ASN header must both score 0.
             # weight_bot/velocity are zeroed in /asn, so the score IS the ASN term.
-            fetch(args.port, "/asn", extra_headers={"X-Test-ASN": "16509"})
-            fetch(args.port, "/asn", extra_headers={"X-Test-ASN": "64500"})
-            fetch(args.port, "/asn")
-            time.sleep(0.3)
-
-            asn_log = root / "server" / "logs" / "asn.log"
-            if not asn_log.exists():
-                raise AssertionError("asn.log not written")
-            aslines = [
-                ln.split()
-                for ln in asn_log.read_text(encoding="utf-8").splitlines()
-                if ln.strip()
-            ]
-            if len(aslines) < 3:
-                raise AssertionError(
-                    f"asn.log: expected >= 3 lines, got {len(aslines)}"
-                )
-            asn_hit = int(aslines[0][1])  # AS16509 -> flagged
-            asn_miss = int(aslines[1][1])  # AS64500 -> not flagged
-            asn_none = int(aslines[2][1])  # no header -> empty -> off
+            asn_hit, asn_miss, asn_none = scores_in_order(
+                root / "server" / "logs" / "asn.log",
+                lambda: fetch(args.port, "/asn", {"X-Test-ASN": "16509"}),
+                lambda: fetch(args.port, "/asn", {"X-Test-ASN": "64500"}),
+                lambda: fetch(args.port, "/asn"),
+            )
             # The shared 127.0.0.1 identity carries accumulated errrate from
             # earlier 404 tests, so assert the flagged DELTA (>= w_asn 35) over
             # the unflagged/no-header controls rather than an absolute score.
@@ -2111,28 +2084,16 @@ def main() -> int:
             # and a request with no JA4 header must both score 0. weight_bot/
             # velocity are zeroed in /ja4, so the score IS the JA4 term.
             denied_ja4 = "t13d1516h2_8daaf6152771_b186095e22b6"
-            fetch(args.port, "/ja4", extra_headers={"X-Test-JA4": denied_ja4})
-            fetch(
-                args.port,
-                "/ja4",
-                extra_headers={"X-Test-JA4": "t13d0000h1_deadbeefcafe_000000000000"},
+            ja4_hit, ja4_miss, ja4_none = scores_in_order(
+                root / "server" / "logs" / "ja4.log",
+                lambda: fetch(args.port, "/ja4", {"X-Test-JA4": denied_ja4}),
+                lambda: fetch(
+                    args.port,
+                    "/ja4",
+                    {"X-Test-JA4": "t13d0000h1_deadbeefcafe_000000000000"},
+                ),
+                lambda: fetch(args.port, "/ja4"),
             )
-            fetch(args.port, "/ja4")
-            time.sleep(0.3)
-
-            ja4_log = root / "server" / "logs" / "ja4.log"
-            if not ja4_log.exists():
-                raise AssertionError("ja4.log not written")
-            jlines = [
-                ln.split()
-                for ln in ja4_log.read_text(encoding="utf-8").splitlines()
-                if ln.strip()
-            ]
-            if len(jlines) < 3:
-                raise AssertionError(f"ja4.log: expected >= 3 lines, got {len(jlines)}")
-            ja4_hit = int(jlines[0][1])  # denied fp -> flagged
-            ja4_miss = int(jlines[1][1])  # other fp  -> not flagged
-            ja4_none = int(jlines[2][1])  # no header -> empty -> off
             # Shared 127.0.0.1 identity carries accumulated errrate, so assert
             # the flagged DELTA (>= w_ja4 50); miss and none must be EQUAL.
             if ja4_miss != ja4_none:
@@ -2154,30 +2115,16 @@ def main() -> int:
             # (lower-case vs upper-case deny -> case-insensitive) must score
             # >= w_ja4t (45); a different JA4T and no header must both score 0.
             denied_ja4t = "t13d1516h2_8daaf6152771_b186095e22b6"
-            fetch(args.port, "/ja4t", extra_headers={"X-Test-JA4T": denied_ja4t})
-            fetch(
-                args.port,
-                "/ja4t",
-                extra_headers={"X-Test-JA4T": "t13d0000h1_deadbeefcafe_000000000000"},
+            ja4t_hit, ja4t_miss, ja4t_none = scores_in_order(
+                root / "server" / "logs" / "ja4t.log",
+                lambda: fetch(args.port, "/ja4t", {"X-Test-JA4T": denied_ja4t}),
+                lambda: fetch(
+                    args.port,
+                    "/ja4t",
+                    {"X-Test-JA4T": "t13d0000h1_deadbeefcafe_000000000000"},
+                ),
+                lambda: fetch(args.port, "/ja4t"),
             )
-            fetch(args.port, "/ja4t")
-            time.sleep(0.3)
-
-            ja4t_log = root / "server" / "logs" / "ja4t.log"
-            if not ja4t_log.exists():
-                raise AssertionError("ja4t.log not written")
-            jtlines = [
-                ln.split()
-                for ln in ja4t_log.read_text(encoding="utf-8").splitlines()
-                if ln.strip()
-            ]
-            if len(jtlines) < 3:
-                raise AssertionError(
-                    f"ja4t.log: expected >= 3 lines, got {len(jtlines)}"
-                )
-            ja4t_hit = int(jtlines[0][1])  # denied fp -> flagged
-            ja4t_miss = int(jtlines[1][1])  # other fp  -> not flagged
-            ja4t_none = int(jtlines[2][1])  # no header -> empty -> off
             if ja4t_miss != ja4t_none:
                 raise AssertionError(
                     f"TEST 24 ja4t: unflagged and missing JA4T must score equally; "
@@ -2200,30 +2147,16 @@ def main() -> int:
             # JA3 and no header must both score 0. weight_bot/velocity are
             # zeroed in /ja3, so the score IS the JA3 term.
             denied_ja3 = "e7d705a3286e19ea42f587b344ee6865"
-            fetch(args.port, "/ja3", extra_headers={"X-Test-JA3": denied_ja3})
-            fetch(
-                args.port,
-                "/ja3",
-                extra_headers={"X-Test-JA3": "00000000000000000000000000000000"},
+            ja3_hit, ja3_miss, ja3_none = scores_in_order(
+                root / "server" / "logs" / "ja3.log",
+                lambda: fetch(args.port, "/ja3", {"X-Test-JA3": denied_ja3}),
+                lambda: fetch(
+                    args.port,
+                    "/ja3",
+                    {"X-Test-JA3": "00000000000000000000000000000000"},
+                ),
+                lambda: fetch(args.port, "/ja3"),
             )
-            fetch(args.port, "/ja3")
-            time.sleep(0.3)
-
-            ja3_log = root / "server" / "logs" / "ja3.log"
-            if not ja3_log.exists():
-                raise AssertionError("ja3.log not written")
-            j3lines = [
-                ln.split()
-                for ln in ja3_log.read_text(encoding="utf-8").splitlines()
-                if ln.strip()
-            ]
-            if len(j3lines) < 3:
-                raise AssertionError(
-                    f"ja3.log: expected >= 3 lines, got {len(j3lines)}"
-                )
-            ja3_hit = int(j3lines[0][1])  # denied fp -> flagged
-            ja3_miss = int(j3lines[1][1])  # other fp  -> not flagged
-            ja3_none = int(j3lines[2][1])  # no header -> empty -> off
             if ja3_miss != ja3_none:
                 raise AssertionError(
                     f"TEST 25 ja3: unflagged and missing JA3 must score equally; "
@@ -2243,24 +2176,11 @@ def main() -> int:
             # clean denies unrelated ranges (control). Both share the 127.0.0.1
             # identity so the errrate baseline cancels; the delta must be >=
             # w_c2ip (80). weight_bot/velocity are zeroed in both locations.
-            fetch(args.port, "/c2ip")
-            fetch(args.port, "/c2ip-clean")
-            time.sleep(0.3)
-
-            c2ip_log = root / "server" / "logs" / "c2ip.log"
-            if not c2ip_log.exists():
-                raise AssertionError("c2ip.log not written")
-            c2lines = [
-                ln.split()
-                for ln in c2ip_log.read_text(encoding="utf-8").splitlines()
-                if ln.strip()
-            ]
-            if len(c2lines) < 2:
-                raise AssertionError(
-                    f"c2ip.log: expected >= 2 lines, got {len(c2lines)}"
-                )
-            c2ip_hit = int(c2lines[0][1])  # 127.0.0.1 in deny tree -> flagged
-            c2ip_miss = int(c2lines[1][1])  # 127.0.0.1 not in deny tree -> 0
+            c2ip_hit, c2ip_miss = scores_in_order(
+                root / "server" / "logs" / "c2ip.log",
+                lambda: fetch(args.port, "/c2ip"),
+                lambda: fetch(args.port, "/c2ip-clean"),
+            )
             if c2ip_hit - c2ip_miss < 80:
                 raise AssertionError(
                     f"TEST 26 c2ip: flagged client IP must exceed control by >= 80 "
@@ -2290,37 +2210,23 @@ def main() -> int:
                 read_response_head(s)
                 s.close()
 
-            # (hit) browser UA, NO Accept/Accept-Language/Accept-Encoding.
-            _raw_get("/coherence", [f"User-Agent: {chrome_ua}"])
-            # (miss) browser UA, full browser request shape -> coherent.
-            _raw_get(
-                "/coherence",
-                [
-                    f"User-Agent: {chrome_ua}",
-                    "Accept: text/html,application/xhtml+xml",
-                    "Accept-Language: en-US,en;q=0.9",
-                    "Accept-Encoding: gzip, deflate, br",
-                ],
+            coh_hit, coh_miss, coh_none = scores_in_order(
+                root / "server" / "logs" / "coherence.log",
+                # (hit) browser UA, NO Accept/Accept-Language/Accept-Encoding.
+                lambda: _raw_get("/coherence", [f"User-Agent: {chrome_ua}"]),
+                # (miss) browser UA, full browser request shape -> coherent.
+                lambda: _raw_get(
+                    "/coherence",
+                    [
+                        f"User-Agent: {chrome_ua}",
+                        "Accept: text/html,application/xhtml+xml",
+                        "Accept-Language: en-US,en;q=0.9",
+                        "Accept-Encoding: gzip, deflate, br",
+                    ],
+                ),
+                # (none) non-browser UA -> makes no coherence claim.
+                lambda: _raw_get("/coherence", ["User-Agent: sentinel-ci/1.0"]),
             )
-            # (none) non-browser UA -> makes no coherence claim.
-            _raw_get("/coherence", ["User-Agent: sentinel-ci/1.0"])
-            time.sleep(0.3)
-
-            coh_log = root / "server" / "logs" / "coherence.log"
-            if not coh_log.exists():
-                raise AssertionError("coherence.log not written")
-            cohlines = [
-                ln.split()
-                for ln in coh_log.read_text(encoding="utf-8").splitlines()
-                if ln.strip()
-            ]
-            if len(cohlines) < 3:
-                raise AssertionError(
-                    f"coherence.log: expected >= 3 lines, got {len(cohlines)}"
-                )
-            coh_hit = int(cohlines[0][1])  # incoherent browser-claim
-            coh_miss = int(cohlines[1][1])  # coherent browser
-            coh_none = int(cohlines[2][1])  # non-browser UA
             # Shared 127.0.0.1 identity carries accumulated errrate; assert the
             # incoherent DELTA over the coherent control, and that the coherent
             # browser and the non-browser UA score equally (neither adds w_coh).
